@@ -73,3 +73,58 @@ def list_s3_objects(
         "is_truncated": response.get("IsTruncated", False),
         "next_continuation_token": response.get("NextContinuationToken"),
     }
+
+
+def scan_s3_bucket_objects(
+    bucket_name,
+    max_objects=5000,
+    prefix=None,
+    client=None,
+):
+    """Scan a bounded number of object metadata records across S3 pages.
+
+    The scan never downloads object bodies. It stops at max_objects and reports
+    whether the bucket/prefix was fully scanned. Callers should keep the cap
+    conservative because every page requires an S3 ListObjectsV2 request.
+    """
+    if not 1 <= max_objects <= 10000:
+        raise ValueError("max_objects must be between 1 and 10000")
+
+    s3 = client or create_s3_client()
+    objects = []
+    continuation_token = None
+    seen_tokens = set()
+    pages_scanned = 0
+    has_more = False
+
+    while len(objects) < max_objects:
+        page_limit = min(1000, max_objects - len(objects))
+        page = list_s3_objects(
+            bucket_name=bucket_name,
+            max_keys=page_limit,
+            continuation_token=continuation_token,
+            prefix=prefix,
+            client=s3,
+        )
+        pages_scanned += 1
+        objects.extend(page["objects"])
+
+        if not page["is_truncated"]:
+            has_more = False
+            break
+
+        next_token = page["next_continuation_token"]
+        if not next_token or next_token in seen_tokens:
+            raise RuntimeError("S3 returned a missing or repeated continuation token")
+        seen_tokens.add(next_token)
+        continuation_token = next_token
+        has_more = True
+
+    return {
+        "objects": objects,
+        "object_count": len(objects),
+        "total_size_bytes": sum(item["size_bytes"] for item in objects),
+        "pages_scanned": pages_scanned,
+        "scan_complete": not has_more,
+        "limit_reached": has_more and len(objects) >= max_objects,
+    }

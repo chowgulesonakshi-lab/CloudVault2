@@ -2,6 +2,18 @@ import pytest
 from botocore.exceptions import NoCredentialsError
 
 import app as cloudvault_app
+from app import db
+
+
+@pytest.fixture
+def client():
+    cloudvault_app.app.config["TESTING"] = True
+
+    with cloudvault_app.app.app_context():
+        db.create_all()
+        yield cloudvault_app.app.test_client()
+        db.session.remove()
+        db.drop_all()
 
 
 def test_s3_buckets_returns_bucket_metadata(client, monkeypatch):

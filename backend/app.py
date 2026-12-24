@@ -7,7 +7,7 @@ from flask_sqlalchemy import SQLAlchemy
 from dotenv import load_dotenv
 from botocore.exceptions import BotoCoreError, ClientError, NoCredentialsError
 
-from aws_storage import list_s3_buckets
+from aws_storage import list_s3_buckets, list_s3_objects
 
 load_dotenv()
 
@@ -114,6 +114,46 @@ def get_s3_buckets():
     except BotoCoreError:
         return jsonify({"error": "Unable to communicate with AWS"}), 502
 
+
+
+# Read-only S3 object inventory. Results are deliberately paginated.
+@app.route("/api/aws/s3/buckets/<bucket_name>/objects", methods=["GET"])
+def get_s3_bucket_objects(bucket_name):
+    """Return one bounded page of object metadata for an S3 bucket."""
+    try:
+        try:
+            max_keys = int(request.args.get("max_keys", "100"))
+        except (TypeError, ValueError):
+            return jsonify({"error": "max_keys must be an integer between 1 and 1000"}), 400
+
+        if not 1 <= max_keys <= 1000:
+            return jsonify({"error": "max_keys must be between 1 and 1000"}), 400
+
+        inventory = list_s3_objects(
+            bucket_name=bucket_name,
+            max_keys=max_keys,
+            continuation_token=request.args.get("continuation_token"),
+            prefix=request.args.get("prefix"),
+        )
+        return jsonify({
+            "bucket": bucket_name,
+            **inventory,
+        })
+    except NoCredentialsError:
+        return jsonify({"error": "AWS credentials are not configured"}), 503
+    except ClientError as error:
+        error_code = error.response.get("Error", {}).get("Code", "Unknown")
+        if error_code in {"AccessDenied", "AccessDeniedException", "AllAccessDisabled"}:
+            return jsonify({"error": "AWS identity is not allowed to list objects in this bucket"}), 403
+        if error_code in {"NoSuchBucket", "NotFound"}:
+            return jsonify({"error": "S3 bucket was not found"}), 404
+        if error_code in {"InvalidToken", "InvalidArgument"}:
+            return jsonify({"error": "The continuation token or request parameters are invalid"}), 400
+        return jsonify({"error": "AWS could not complete the S3 object inventory request"}), 502
+    except BotoCoreError:
+        return jsonify({"error": "Unable to communicate with AWS"}), 502
+    except ValueError as error:
+        return jsonify({"error": str(error)}), 400
 
 # Home route
 @app.route("/", methods=["GET"])

@@ -5,6 +5,9 @@ from flask_cors import CORS
 from werkzeug.utils import secure_filename
 from flask_sqlalchemy import SQLAlchemy
 from dotenv import load_dotenv
+from botocore.exceptions import BotoCoreError, ClientError, NoCredentialsError
+
+from aws_storage import list_s3_buckets
 
 load_dotenv()
 
@@ -90,6 +93,26 @@ class Document(db.Model):
         db.DateTime,
         server_default=db.func.now()
     )
+
+
+# AWS storage discovery (read-only)
+@app.route("/api/aws/s3/buckets", methods=["GET"])
+def get_s3_buckets():
+    """List buckets available to the configured AWS identity."""
+    try:
+        buckets = list_s3_buckets()
+        return jsonify({"buckets": buckets, "count": len(buckets)})
+    except NoCredentialsError:
+        return jsonify({
+            "error": "AWS credentials are not configured"
+        }), 503
+    except ClientError as error:
+        error_code = error.response.get("Error", {}).get("Code", "Unknown")
+        if error_code in {"AccessDenied", "AccessDeniedException", "AllAccessDisabled"}:
+            return jsonify({"error": "AWS identity is not allowed to list S3 buckets"}), 403
+        return jsonify({"error": "AWS could not complete the S3 bucket request"}), 502
+    except BotoCoreError:
+        return jsonify({"error": "Unable to communicate with AWS"}), 502
 
 
 # Home route

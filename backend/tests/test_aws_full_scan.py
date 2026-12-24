@@ -3,6 +3,17 @@ from datetime import datetime, timezone
 import pytest
 
 import app as cloudvault_app
+from app import db
+
+
+@pytest.fixture
+def client():
+    cloudvault_app.app.config["TESTING"] = True
+    with cloudvault_app.app.app_context():
+        db.create_all()
+        yield cloudvault_app.app.test_client()
+        db.session.remove()
+        db.drop_all()
 
 
 def test_scan_s3_bucket_objects_aggregates_multiple_pages():

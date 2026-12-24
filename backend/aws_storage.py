@@ -1,4 +1,4 @@
-"""Small, read-only AWS S3 integration used by CloudVault.
+"""Read-only AWS S3 discovery and inventory helpers.
 
 Credentials are resolved through boto3's standard credential provider chain.
 Do not put access keys in source code or commit them to the repository.
@@ -30,3 +30,46 @@ def list_s3_buckets(client=None):
         }
         for bucket in response.get("Buckets", [])
     ]
+
+
+def list_s3_objects(
+    bucket_name,
+    max_keys=100,
+    continuation_token=None,
+    prefix=None,
+    client=None,
+):
+    """Return one bounded page of S3 object metadata; never read object bodies."""
+    if not 1 <= max_keys <= 1000:
+        raise ValueError("max_keys must be between 1 and 1000")
+
+    s3 = client or create_s3_client()
+    params = {"Bucket": bucket_name, "MaxKeys": max_keys}
+
+    if continuation_token:
+        params["ContinuationToken"] = continuation_token
+    if prefix:
+        params["Prefix"] = prefix
+
+    response = s3.list_objects_v2(**params)
+    objects = [
+        {
+            "key": item["Key"],
+            "size_bytes": item["Size"],
+            "last_modified": (
+                item["LastModified"].isoformat()
+                if item.get("LastModified")
+                else None
+            ),
+            "storage_class": item.get("StorageClass", "STANDARD"),
+        }
+        for item in response.get("Contents", [])
+    ]
+
+    return {
+        "objects": objects,
+        "object_count": len(objects),
+        "page_size_bytes": sum(item["size_bytes"] for item in objects),
+        "is_truncated": response.get("IsTruncated", False),
+        "next_continuation_token": response.get("NextContinuationToken"),
+    }

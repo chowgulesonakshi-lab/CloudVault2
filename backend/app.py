@@ -8,6 +8,7 @@ from dotenv import load_dotenv
 from botocore.exceptions import BotoCoreError, ClientError, NoCredentialsError
 
 from aws_storage import list_s3_buckets, list_s3_objects
+from storage_intelligence import analyze_storage_page, load_storage_rates
 
 load_dotenv()
 
@@ -153,6 +154,59 @@ def get_s3_bucket_objects(bucket_name):
     except BotoCoreError:
         return jsonify({"error": "Unable to communicate with AWS"}), 502
     except ValueError as error:
+        return jsonify({"error": str(error)}), 400
+
+
+# Page-scoped storage analysis and configurable cost estimates.
+@app.route("/api/aws/s3/buckets/<bucket_name>/storage-analysis", methods=["GET"])
+def get_s3_storage_analysis(bucket_name):
+    """Analyze one bounded page of object metadata; this is not a full-bucket scan."""
+    try:
+        try:
+            max_keys = int(request.args.get("max_keys", "100"))
+            candidate_age_days = int(request.args.get("candidate_age_days", "90"))
+        except (TypeError, ValueError):
+            return jsonify({"error": "max_keys and candidate_age_days must be integers"}), 400
+
+        if not 1 <= max_keys <= 1000:
+            return jsonify({"error": "max_keys must be between 1 and 1000"}), 400
+        if not 1 <= candidate_age_days <= 3650:
+            return jsonify({"error": "candidate_age_days must be between 1 and 3650"}), 400
+
+        inventory = list_s3_objects(
+            bucket_name=bucket_name,
+            max_keys=max_keys,
+            continuation_token=request.args.get("continuation_token"),
+            prefix=request.args.get("prefix"),
+        )
+        analysis = analyze_storage_page(
+            inventory["objects"],
+            rates=load_storage_rates(),
+            region=os.getenv("AWS_REGION") or os.getenv("AWS_DEFAULT_REGION"),
+            candidate_age_days=candidate_age_days,
+        )
+        return jsonify({
+            "bucket": bucket_name,
+            "inventory": {
+                "is_truncated": inventory["is_truncated"],
+                "next_continuation_token": inventory["next_continuation_token"],
+            },
+            "analysis": analysis,
+        })
+    except NoCredentialsError:
+        return jsonify({"error": "AWS credentials are not configured"}), 503
+    except ClientError as error:
+        error_code = error.response.get("Error", {}).get("Code", "Unknown")
+        if error_code in {"AccessDenied", "AccessDeniedException", "AllAccessDisabled"}:
+            return jsonify({"error": "AWS identity is not allowed to list objects in this bucket"}), 403
+        if error_code in {"NoSuchBucket", "NotFound"}:
+            return jsonify({"error": "S3 bucket was not found"}), 404
+        if error_code in {"InvalidToken", "InvalidArgument"}:
+            return jsonify({"error": "The continuation token or request parameters are invalid"}), 400
+        return jsonify({"error": "AWS could not complete the S3 storage analysis request"}), 502
+    except BotoCoreError:
+        return jsonify({"error": "Unable to communicate with AWS"}), 502
+    except (ValueError, TypeError, json.JSONDecodeError) as error:
         return jsonify({"error": str(error)}), 400
 
 # Home route

@@ -304,6 +304,16 @@ def get_inventory_savings_simulation(bucket_name):
             region=region,
             candidate_age_days=candidate_age_days,
         )
+        analysis["scope"] = (
+            "bounded_bucket_scan" if inventory["scan_complete"] else "partial_bucket_scan"
+        )
+        analysis["assumptions"] = [
+            item for item in analysis["assumptions"]
+            if not item.startswith("Analysis covers only the supplied inventory page")
+        ]
+        analysis["assumptions"].append(
+            "Analysis covers all objects in the requested bucket/prefix only when scan_complete is true; otherwise it covers the scanned subset."
+        )
         transitions = {
             item["key"]: item["suggested_review"]
             for item in analysis["recommendations"]

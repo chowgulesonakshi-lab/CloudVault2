@@ -48,3 +48,34 @@ The full scan is bounded (5,000 objects by default, 10,000 maximum) and explicit
 ## AWS permissions
 
 The current read-only workflow needs `s3:ListAllMyBuckets` for bucket discovery and `s3:ListBucket` for inventory on selected buckets. It does not require object download or write permissions.
+
+## Savings simulator
+
+The read-only what-if endpoint compares the storage-capacity cost of an inventory snapshot with hypothetical per-object storage-class assignments.
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | `/api/savings/simulate` | Compare current and proposed storage-class costs |
+
+Example request:
+
+```json
+{
+  "objects": [
+    {"key": "archive/report.zip", "size_bytes": 1073741824, "storage_class": "STANDARD"}
+  ],
+  "transitions": {
+    "archive/report.zip": "STANDARD_IA"
+  },
+  "rates": {
+    "STANDARD": 0.023,
+    "STANDARD_IA": 0.0125
+  }
+}
+```
+
+The `objects` array is a supplied inventory snapshot. `transitions` maps object keys to hypothetical target classes. The optional `rates` object overrides the server's `S3_STORAGE_RATES_USD_PER_GIB_MONTH` configuration for that simulation; omit it to use the server configuration. Rates are USD per GiB-month and must match the relevant region. Example values are illustrative only, not a live quote.
+
+The response includes current and projected monthly/annual capacity costs, net savings (which can be negative), percentage change, per-class inventory totals, missing-rate information, and the proposed changes. If any required rate is missing, the corresponding total and net comparison are `null`, rather than presenting a partial total as complete.
+
+The frontend includes a manual scenario editor for object keys, sizes, current/proposed classes, and pricing assumptions. It does not fetch or mutate S3 objects. The simulator excludes retrieval, request, transfer, minimum-duration, minimum-billable-size, replication, tax, and other charges, so results are estimates rather than guaranteed savings.

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import axios from "axios";
+import SavingsSimulator from "./SavingsSimulator";
 
 const API_URL = "http://localhost:5000/api";
 
@@ -365,6 +366,7 @@ function App() {
 
         </section>
 
+        <SavingsSimulator />
       </main>
 
       <footer>

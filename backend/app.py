@@ -10,6 +10,7 @@ from botocore.exceptions import BotoCoreError, ClientError, NoCredentialsError
 
 from aws_storage import list_s3_buckets, list_s3_objects, scan_s3_bucket_objects
 from storage_intelligence import analyze_storage_page, load_storage_rates
+from savings_simulator import simulate_storage_scenario
 
 load_dotenv()
 
@@ -272,6 +273,34 @@ def get_full_s3_storage_analysis(bucket_name):
         return jsonify({"error": "Unable to communicate with AWS"}), 502
     except (ValueError, TypeError, RuntimeError, json.JSONDecodeError) as error:
         return jsonify({"error": str(error)}), 400
+
+
+# Read-only what-if savings simulation using a supplied inventory snapshot.
+@app.route("/api/savings/simulate", methods=["POST"])
+def post_savings_simulation():
+    """Compare current storage costs with hypothetical class assignments."""
+    try:
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict):
+            return jsonify({"error": "Request body must be a JSON object"}), 400
+        if "objects" not in payload or "transitions" not in payload:
+            return jsonify({"error": "objects and transitions are required"}), 400
+
+        result = simulate_storage_scenario(
+            objects=payload["objects"],
+            transitions=payload["transitions"],
+            rates=(
+                payload["rates"]
+                if "rates" in payload
+                else load_storage_rates()
+            ),
+            region=os.getenv("AWS_REGION") or os.getenv("AWS_DEFAULT_REGION"),
+        )
+        return jsonify({"simulation": result})
+    except (ValueError, TypeError) as error:
+        return jsonify({"error": str(error)}), 400
+    except (json.JSONDecodeError,):
+        return jsonify({"error": "Invalid JSON request body"}), 400
 
 
 # Home route

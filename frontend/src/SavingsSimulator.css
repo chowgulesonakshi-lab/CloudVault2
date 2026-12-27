@@ -297,3 +297,94 @@
   min-width: 680px;
 }
 
+
+
+.inventory-import {
+  display: grid;
+  gap: 16px;
+  margin: 24px 0;
+  padding: 20px;
+  border: 1px solid var(--border-color, #dedee8);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.inventory-import h3,
+.inventory-result-summary h4 {
+  margin: 4px 0 8px;
+}
+
+.inventory-import p,
+.inventory-result-summary p {
+  margin: 0;
+  color: var(--muted-text, #8c8c9b);
+  line-height: 1.5;
+}
+
+.inventory-import-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+}
+
+.inventory-import-controls label {
+  display: grid;
+  gap: 6px;
+  min-width: 170px;
+  flex: 1;
+}
+
+.inventory-import-controls label span {
+  font-size: 0.82rem;
+  color: var(--muted-text, #8c8c9b);
+}
+
+.inventory-import-controls input,
+.inventory-import-controls select {
+  width: 100%;
+  min-height: 42px;
+}
+
+.inventory-import-note {
+  padding-top: 12px;
+  border-top: 1px solid var(--border-color, #dedee8);
+  font-size: 0.9rem;
+}
+
+.inventory-import-note strong {
+  color: inherit;
+}
+
+.inventory-result-summary {
+  display: grid;
+  gap: 8px;
+  margin: 18px 0;
+  padding: 16px;
+  border-radius: 10px;
+  background: rgba(120, 120, 150, 0.08);
+}
+
+.inventory-result-summary .inventory-complete {
+  color: #31966b;
+}
+
+.inventory-result-summary .inventory-partial {
+  color: #c58a36;
+}
+
+.inventory-result-summary details {
+  margin-top: 8px;
+}
+
+.inventory-result-summary summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.inventory-result-summary ul {
+  display: grid;
+  gap: 8px;
+  padding-left: 20px;
+  overflow-wrap: anywhere;
+}

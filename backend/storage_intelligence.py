@@ -1,12 +1,13 @@
-"""Page-scoped S3 storage analysis and configurable cost estimation."""
+"""Page-scoped S3 storage analysis and explainable optimization candidates."""
 import json
 import os
 from collections import defaultdict
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 BYTES_PER_GIB = 1024 ** 3
 MIN_STANDARD_IA_OBJECT_BYTES = 128 * 1024
 DEFAULT_CANDIDATE_AGE_DAYS = 90
+TARGET_STORAGE_CLASS = "STANDARD_IA"
 
 
 def load_storage_rates():
@@ -35,6 +36,19 @@ def load_storage_rates():
     return rates
 
 
+def _candidate_savings(size_bytes, rates):
+    """Return gross capacity-only savings for STANDARD -> STANDARD_IA."""
+    current_rate = rates.get("STANDARD")
+    target_rate = rates.get(TARGET_STORAGE_CLASS)
+    if current_rate is None or target_rate is None:
+        return None, "missing_storage_class_rates"
+    if target_rate >= current_rate:
+        return 0.0, "target_class_not_cheaper"
+
+    monthly = (size_bytes / BYTES_PER_GIB) * (current_rate - target_rate)
+    return round(monthly, 6), "estimated"
+
+
 def analyze_storage_page(
     objects,
     rates=None,
@@ -42,7 +56,12 @@ def analyze_storage_page(
     candidate_age_days=DEFAULT_CANDIDATE_AGE_DAYS,
     as_of=None,
 ):
-    """Summarize one inventory page; never implies this is a whole-bucket total."""
+    """Summarize supplied inventory and produce explainable review candidates.
+
+    Recommendations are read-only review candidates, not automatic transitions.
+    Last-modified age is not access history, so access frequency and retrieval
+    economics must be checked before applying a storage-class change.
+    """
     if candidate_age_days < 1:
         raise ValueError("candidate_age_days must be at least 1")
 
@@ -56,6 +75,9 @@ def analyze_storage_page(
     missing_rate_classes = set()
     cost_complete = True
     recommendations = []
+    candidate_savings_total = 0.0
+    candidates_with_estimates = 0
+    candidate_bytes = 0
 
     for item in objects:
         storage_class = (item.get("storage_class") or "STANDARD").upper()
@@ -76,40 +98,62 @@ def analyze_storage_page(
 
         last_modified = item.get("last_modified")
         if (
-            storage_class == "STANDARD"
-            and size_bytes >= MIN_STANDARD_IA_OBJECT_BYTES
-            and last_modified
+            storage_class != "STANDARD"
+            or size_bytes < MIN_STANDARD_IA_OBJECT_BYTES
+            or not last_modified
         ):
-            try:
-                modified_at = datetime.fromisoformat(
-                    last_modified.replace("Z", "+00:00")
-                )
-                if modified_at.tzinfo is None:
-                    modified_at = modified_at.replace(tzinfo=timezone.utc)
-                age_days = (as_of - modified_at).days
-            except (TypeError, ValueError):
-                continue
+            continue
 
-            if age_days >= candidate_age_days:
-                recommendations.append({
-                    "key": item.get("key"),
-                    "size_bytes": size_bytes,
-                    "age_days": age_days,
-                    "current_storage_class": "STANDARD",
-                    "suggested_review": "STANDARD_IA",
-                    "reason": (
-                        f"Object has not been modified for at least "
-                        f"{candidate_age_days} days and is larger than 128 KiB."
-                    ),
-                    "caveat": (
-                        "Last-modified age is not an access record. Confirm access "
-                        "frequency, retrieval costs, minimum storage duration, and "
-                        "minimum billable object size before changing storage class."
-                    ),
-                })
+        try:
+            modified_at = datetime.fromisoformat(
+                last_modified.replace("Z", "+00:00")
+            )
+            if modified_at.tzinfo is None:
+                modified_at = modified_at.replace(tzinfo=timezone.utc)
+            age_days = (as_of - modified_at).days
+        except (TypeError, ValueError):
+            continue
+
+        if age_days < candidate_age_days:
+            continue
+
+        monthly_savings, savings_status = _candidate_savings(size_bytes, rates)
+        if savings_status == "target_class_not_cheaper":
+            continue
+
+        candidate = {
+            "key": item.get("key"),
+            "size_bytes": size_bytes,
+            "age_days": age_days,
+            "current_storage_class": "STANDARD",
+            "suggested_review": TARGET_STORAGE_CLASS,
+            "recommendation_type": "storage_class_transition_review",
+            "reason": (
+                f"Object has not been modified for at least {candidate_age_days} "
+                f"days and is larger than 128 KiB."
+            ),
+            "estimated_monthly_savings_usd": monthly_savings,
+            "estimated_annual_savings_usd": (
+                round(monthly_savings * 12, 6)
+                if monthly_savings is not None else None
+            ),
+            "savings_status": savings_status,
+            "caveat": (
+                "Last-modified age is not an access record. Confirm access "
+                "frequency, retrieval costs, minimum 30-day storage duration, "
+                "and minimum billable object size before changing storage class. "
+                "Savings are gross storage-capacity estimates only."
+            ),
+        }
+        recommendations.append(candidate)
+        candidate_bytes += size_bytes
+        if monthly_savings is not None:
+            candidates_with_estimates += 1
+            candidate_savings_total += monthly_savings
 
     total_bytes = sum(value["size_bytes"] for value in class_totals.values())
     total_objects = sum(value["object_count"] for value in class_totals.values())
+    savings_complete = candidates_with_estimates == len(recommendations)
 
     return {
         "scope": "inventory_page",
@@ -127,10 +171,26 @@ def analyze_storage_page(
         "pricing_unit": "USD per GiB-month",
         "recommendations": recommendations,
         "recommendation_count": len(recommendations),
+        "optimization_summary": {
+            "candidate_count": len(recommendations),
+            "candidate_size_bytes": candidate_bytes,
+            "estimated_monthly_savings_usd": (
+                round(candidate_savings_total, 6) if savings_complete else None
+            ),
+            "estimated_annual_savings_usd": (
+                round(candidate_savings_total * 12, 6) if savings_complete else None
+            ),
+            "savings_estimate_status": (
+                "complete" if savings_complete else "missing_candidate_rates"
+            ),
+            "target_storage_class": TARGET_STORAGE_CLASS,
+            "execution_mode": "manual_review_only",
+        },
         "assumptions": [
             "Analysis covers only the supplied inventory page, not the entire bucket.",
             "Cost estimates include storage capacity only; requests, retrieval, data transfer, minimum-duration charges, replication, taxes, and other services are excluded.",
             "Rates must be configured for the bucket's AWS region and current pricing.",
             "Object last-modified timestamps do not reveal access frequency.",
+            "Recommendations are review candidates; no AWS objects or storage classes are modified.",
         ],
     }

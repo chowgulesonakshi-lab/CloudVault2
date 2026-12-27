@@ -49,7 +49,33 @@ def test_analysis_marks_cost_unavailable_when_rate_is_missing():
     assert result["missing_rate_classes"] == ["GLACIER"]
 
 
-def test_analysis_flags_old_large_standard_object_for_review_only():
+def test_analysis_flags_old_large_standard_object_with_savings_estimate():
+    now = datetime(2026, 12, 24, tzinfo=timezone.utc)
+    old = (now - timedelta(days=120)).isoformat()
+    result = analyze_storage_page(
+        [{
+            "key": "archive/report.zip",
+            "size_bytes": 1024 ** 3,
+            "storage_class": "STANDARD",
+            "last_modified": old,
+        }],
+        rates={"STANDARD": 0.023, "STANDARD_IA": 0.0125},
+        candidate_age_days=90,
+        as_of=now,
+    )
+
+    assert result["recommendation_count"] == 1
+    recommendation = result["recommendations"][0]
+    assert recommendation["suggested_review"] == "STANDARD_IA"
+    assert recommendation["estimated_monthly_savings_usd"] == 0.0105
+    assert recommendation["estimated_annual_savings_usd"] == 0.126
+    assert recommendation["savings_status"] == "estimated"
+    assert "access frequency" in recommendation["caveat"]
+    assert result["optimization_summary"]["estimated_monthly_savings_usd"] == 0.0105
+    assert result["optimization_summary"]["execution_mode"] == "manual_review_only"
+
+
+def test_analysis_keeps_review_candidate_but_marks_savings_unavailable_without_target_rate():
     now = datetime(2026, 12, 24, tzinfo=timezone.utc)
     old = (now - timedelta(days=120)).isoformat()
     result = analyze_storage_page(
@@ -59,15 +85,15 @@ def test_analysis_flags_old_large_standard_object_for_review_only():
             "storage_class": "STANDARD",
             "last_modified": old,
         }],
-        rates={"STANDARD": 0.02},
-        candidate_age_days=90,
+        rates={"STANDARD": 0.023},
         as_of=now,
     )
 
     assert result["recommendation_count"] == 1
-    recommendation = result["recommendations"][0]
-    assert recommendation["suggested_review"] == "STANDARD_IA"
-    assert "access frequency" in recommendation["caveat"]
+    assert result["recommendations"][0]["estimated_monthly_savings_usd"] is None
+    assert result["recommendations"][0]["savings_status"] == "missing_storage_class_rates"
+    assert result["optimization_summary"]["estimated_monthly_savings_usd"] is None
+    assert result["optimization_summary"]["savings_estimate_status"] == "missing_candidate_rates"
 
 
 def test_analysis_does_not_recommend_small_or_recent_objects():
@@ -76,7 +102,41 @@ def test_analysis_does_not_recommend_small_or_recent_objects():
     result = analyze_storage_page([
         {"key": "small.txt", "size_bytes": 1024, "storage_class": "STANDARD", "last_modified": recent},
         {"key": "recent.bin", "size_bytes": 1024 * 1024, "storage_class": "STANDARD", "last_modified": recent},
-    ], rates={"STANDARD": 0.02}, as_of=now)
+    ], rates={"STANDARD": 0.023, "STANDARD_IA": 0.0125}, as_of=now)
+
+    assert result["recommendation_count"] == 0
+
+
+def test_analysis_does_not_recommend_when_target_storage_class_is_not_cheaper():
+    now = datetime(2026, 12, 24, tzinfo=timezone.utc)
+    old = (now - timedelta(days=120)).isoformat()
+    result = analyze_storage_page(
+        [{
+            "key": "archive/report.zip",
+            "size_bytes": 1024 * 1024,
+            "storage_class": "STANDARD",
+            "last_modified": old,
+        }],
+        rates={"STANDARD": 0.01, "STANDARD_IA": 0.02},
+        as_of=now,
+    )
+
+    assert result["recommendation_count"] == 0
+
+
+def test_analysis_does_not_recommend_objects_below_standard_ia_minimum_size():
+    now = datetime(2026, 12, 24, tzinfo=timezone.utc)
+    old = (now - timedelta(days=120)).isoformat()
+    result = analyze_storage_page(
+        [{
+            "key": "archive/small.bin",
+            "size_bytes": 128 * 1024 - 1,
+            "storage_class": "STANDARD",
+            "last_modified": old,
+        }],
+        rates={"STANDARD": 0.023, "STANDARD_IA": 0.0125},
+        as_of=now,
+    )
 
     assert result["recommendation_count"] == 0
 
@@ -116,6 +176,7 @@ def test_storage_analysis_endpoint_returns_page_scope(client, monkeypatch):
     assert payload["analysis"]["object_count"] == 1
     assert payload["inventory"]["is_truncated"] is True
     assert payload["inventory"]["next_continuation_token"] == "next-page"
+    assert payload["analysis"]["optimization_summary"]["candidate_count"] == 0
 
 
 def test_storage_analysis_rejects_invalid_age_threshold(client):

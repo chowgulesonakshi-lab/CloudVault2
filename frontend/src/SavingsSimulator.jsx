@@ -48,6 +48,7 @@ export default function SavingsSimulator() {
       current.map((item) => item.id === id ? { ...item, [field]: value } : item)
     );
     setResult(null);
+    setInventoryContext(null);
   };
 
   const addObject = () => {
@@ -62,11 +63,13 @@ export default function SavingsSimulator() {
       },
     ]);
     setResult(null);
+    setInventoryContext(null);
   };
 
   const removeObject = (id) => {
     setObjects((current) => current.filter((item) => item.id !== id));
     setResult(null);
+    setInventoryContext(null);
   };
 
   const discoverBuckets = async () => {

@@ -174,6 +174,10 @@ def analyze_storage_page(
         "optimization_summary": {
             "candidate_count": len(recommendations),
             "candidate_size_bytes": candidate_bytes,
+            "candidates_with_savings_estimates": candidates_with_estimates,
+            "candidates_without_savings_estimates": (
+                len(recommendations) - candidates_with_estimates
+            ),
             "estimated_monthly_savings_usd": (
                 round(candidate_savings_total, 6) if savings_complete else None
             ),

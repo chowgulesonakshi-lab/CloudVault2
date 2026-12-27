@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+import pytest
 
 import app as cloudvault_app
 from app import db
@@ -22,14 +22,17 @@ def _inventory(scan_complete=True):
     }
 
 
-def _client():
+@pytest.fixture
+def client():
     cloudvault_app.app.config["TESTING"] = True
     with cloudvault_app.app.app_context():
         db.create_all()
-        return cloudvault_app.app.test_client()
+        yield cloudvault_app.app.test_client()
+        db.session.remove()
+        db.drop_all()
 
 
-def test_inventory_savings_simulation_builds_scenario_from_s3_scan(monkeypatch):
+def test_inventory_savings_simulation_builds_scenario_from_s3_scan(client, monkeypatch):
     monkeypatch.setattr(
         cloudvault_app,
         "scan_s3_bucket_objects",
@@ -41,7 +44,7 @@ def test_inventory_savings_simulation_builds_scenario_from_s3_scan(monkeypatch):
         lambda: {"STANDARD": 0.023, "STANDARD_IA": 0.0125},
     )
 
-    response = _client().get(
+    response = client.get(
         "/api/aws/s3/buckets/demo/savings-simulation?max_objects=2000&prefix=archive/"
     )
 
@@ -57,7 +60,7 @@ def test_inventory_savings_simulation_builds_scenario_from_s3_scan(monkeypatch):
     assert payload["review"]["execution_mode"] == "manual_review_only"
 
 
-def test_inventory_savings_simulation_discloses_partial_scan(monkeypatch):
+def test_inventory_savings_simulation_discloses_partial_scan(client, monkeypatch):
     monkeypatch.setattr(
         cloudvault_app,
         "scan_s3_bucket_objects",
@@ -77,7 +80,7 @@ def test_inventory_savings_simulation_discloses_partial_scan(monkeypatch):
     assert payload["simulation"]["execution_mode"] == "simulation_only"
 
 
-def test_inventory_savings_simulation_rejects_invalid_scan_limit():
+def test_inventory_savings_simulation_rejects_invalid_scan_limit(client):
     response = _client().get(
         "/api/aws/s3/buckets/demo/savings-simulation?max_objects=10001"
     )

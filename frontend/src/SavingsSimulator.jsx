@@ -276,6 +276,41 @@ export default function SavingsSimulator() {
             </article>
           </div>
 
+          <div className="class-breakdown">
+            <h4>Storage-class cost breakdown</h4>
+            <div className="scenario-table-wrap">
+              <table className="scenario-table breakdown-table">
+                <thead>
+                  <tr>
+                    <th>Storage class</th>
+                    <th>Current objects</th>
+                    <th>Current monthly cost</th>
+                    <th>Projected objects</th>
+                    <th>Projected monthly cost</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {Array.from(new Set([
+                    ...Object.keys(result.current.storage_classes),
+                    ...Object.keys(result.projected.storage_classes),
+                  ])).sort().map((storageClass) => {
+                    const currentClass = result.current.storage_classes[storageClass];
+                    const projectedClass = result.projected.storage_classes[storageClass];
+                    return (
+                      <tr key={storageClass}>
+                        <td>{storageClass}</td>
+                        <td>{currentClass?.object_count ?? 0}</td>
+                        <td>{formatUsd(currentClass?.estimated_monthly_storage_cost_usd)}</td>
+                        <td>{projectedClass?.object_count ?? 0}</td>
+                        <td>{formatUsd(projectedClass?.estimated_monthly_storage_cost_usd)}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
           <div className="result-footnote">
             <span>Annual net savings: <strong>{formatUsd(comparison.estimated_annual_net_savings_usd)}</strong></span>
             <span>{comparison.changed_object_count} proposed transition(s)</span>

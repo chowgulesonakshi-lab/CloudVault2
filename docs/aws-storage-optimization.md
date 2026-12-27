@@ -40,6 +40,7 @@ If Standard-IA is not cheaper under the configured rates, the object is not retu
 | GET | `/api/aws/s3/buckets/<bucket_name>/objects` | Read one paginated metadata page |
 | GET | `/api/aws/s3/buckets/<bucket_name>/storage-analysis` | Analyze one page |
 | GET | `/api/aws/s3/buckets/<bucket_name>/full-storage-analysis` | Run a bounded multi-page scan |
+| GET | `/api/aws/s3/buckets/<bucket_name>/savings-simulation` | Build a read-only savings scenario from a bounded S3 inventory scan |
 
 The storage-analysis responses include `recommendations` and `optimization_summary`. The summary reports candidate count, candidate bytes, estimated monthly and annual savings, estimate completeness, target storage class, and `manual_review_only` execution mode.
 
@@ -79,3 +80,22 @@ The `objects` array is a supplied inventory snapshot. `transitions` maps object 
 The response includes current and projected monthly/annual capacity costs, net savings (which can be negative), percentage change, per-class inventory totals, missing-rate information, and the proposed changes. If any required rate is missing, the corresponding total and net comparison are `null`, rather than presenting a partial total as complete.
 
 The frontend includes a manual scenario editor for object keys, sizes, current/proposed classes, and pricing assumptions. It does not fetch or mutate S3 objects. The simulator excludes retrieval, request, transfer, minimum-duration, minimum-billable-size, replication, tax, and other charges, so results are estimates rather than guaranteed savings.
+
+
+## Inventory-driven savings workflow
+
+The inventory-driven endpoint combines the bounded S3 scan, existing optimization review rules, and the savings simulator:
+
+```
+GET /api/aws/s3/buckets/<bucket_name>/savings-simulation
+```
+
+Optional query parameters:
+
+- `max_objects`: scan cap from 1 to 10,000 (default 5,000).
+- `candidate_age_days`: last-modified age threshold from 1 to 3,650 days (default 90).
+- `prefix`: limit the scan to an S3 key prefix.
+
+The response includes the scan count and completeness flag, analysis recommendations, a current-versus-proposed simulation, and a manual-review warning. Recommendations are generated only by the existing conservative review rule; the endpoint does not infer access frequency from last-modified timestamps. If the scan cap is reached, the response explicitly identifies the result as a partial inventory and the estimate must not be treated as a whole-bucket result.
+
+The endpoint requires the same read-only S3 listing permissions as inventory scanning. It does not download object bodies or call any S3 write operation. No lifecycle configuration, storage class, or object is changed.

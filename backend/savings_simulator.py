@@ -1,5 +1,7 @@
 """Read-only what-if cost modelling for S3 storage-class scenarios."""
 
+import math
+
 BYTES_PER_GIB = 1024 ** 3
 
 
@@ -10,7 +12,12 @@ def _normalize_rates(rates):
     for storage_class, rate in rates.items():
         if not isinstance(storage_class, str) or not storage_class.strip():
             raise ValueError("Storage class names must be non-empty strings")
-        if isinstance(rate, bool) or not isinstance(rate, (int, float)) or rate < 0:
+        if (
+            isinstance(rate, bool)
+            or not isinstance(rate, (int, float))
+            or not math.isfinite(rate)
+            or rate < 0
+        ):
             raise ValueError("Storage rates must be non-negative numbers")
         normalized[storage_class.strip().upper()] = float(rate)
     return normalized
@@ -40,7 +47,9 @@ def simulate_storage_scenario(objects, transitions, rates, region=None):
         size = item.get("size_bytes", 0)
         if isinstance(size, bool) or not isinstance(size, int) or size < 0:
             raise ValueError(f"Invalid size_bytes for object: {key}")
-        current_class = item.get("storage_class") or "STANDARD"
+        current_class = item.get("storage_class", "STANDARD")
+        if current_class is None:
+            current_class = "STANDARD"
         if not isinstance(current_class, str) or not current_class.strip():
             raise ValueError(f"Invalid storage class for object: {key}")
         inventory[key] = {

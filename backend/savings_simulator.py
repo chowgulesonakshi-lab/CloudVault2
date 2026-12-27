@@ -116,6 +116,14 @@ def simulate_storage_scenario(objects, transitions, rates, region=None):
                 ),
             })
 
+    for totals in (current_totals, projected_totals):
+        for storage_class, entry in totals.items():
+            rate = normalized_rates.get(storage_class)
+            entry["estimated_monthly_storage_cost_usd"] = (
+                round(entry["size_bytes"] / BYTES_PER_GIB * rate, 6)
+                if rate is not None else None
+            )
+
     current_complete = not missing_current
     projected_complete = not missing_projected
     savings_complete = current_complete and projected_complete

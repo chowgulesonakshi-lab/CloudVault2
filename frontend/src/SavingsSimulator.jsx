@@ -36,6 +36,12 @@ export default function SavingsSimulator() {
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [buckets, setBuckets] = useState([]);
+  const [selectedBucket, setSelectedBucket] = useState("");
+  const [bucketLoading, setBucketLoading] = useState(false);
+  const [inventoryContext, setInventoryContext] = useState(null);
+  const [prefix, setPrefix] = useState("");
+  const [maxObjects, setMaxObjects] = useState("5000");
 
   const updateObject = (id, field, value) => {
     setObjects((current) =>
@@ -63,10 +69,64 @@ export default function SavingsSimulator() {
     setResult(null);
   };
 
+  const discoverBuckets = async () => {
+    setError("");
+    setBucketLoading(true);
+    try {
+      const response = await axios.get(`${API_URL}/aws/s3/buckets`);
+      const availableBuckets = response.data.buckets || [];
+      setBuckets(availableBuckets);
+      setSelectedBucket((current) => current || availableBuckets[0]?.name || "");
+      if (availableBuckets.length === 0) {
+        setError("No S3 buckets are available to the configured AWS identity.");
+      }
+    } catch (requestError) {
+      setError(requestError.response?.data?.error || "Unable to load S3 buckets. Check AWS credentials and permissions.");
+    } finally {
+      setBucketLoading(false);
+    }
+  };
+
+  const loadInventoryScenario = async () => {
+    if (!selectedBucket) {
+      setError("Select an S3 bucket first.");
+      return;
+    }
+    const limit = Number(maxObjects);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 10000) {
+      setError("The inventory scan limit must be between 1 and 10,000 objects.");
+      return;
+    }
+
+    setError("");
+    setResult(null);
+    setInventoryContext(null);
+    setBucketLoading(true);
+    try {
+      const response = await axios.get(
+        `${API_URL}/aws/s3/buckets/${encodeURIComponent(selectedBucket)}/savings-simulation`,
+        {
+          params: {
+            max_objects: limit,
+            candidate_age_days: 90,
+            ...(prefix.trim() ? { prefix: prefix.trim() } : {}),
+          },
+        }
+      );
+      setInventoryContext(response.data);
+      setResult(response.data.simulation);
+    } catch (requestError) {
+      setError(requestError.response?.data?.error || "Unable to analyze this S3 inventory.");
+    } finally {
+      setBucketLoading(false);
+    }
+  };
+
   const runSimulation = async (event) => {
     event.preventDefault();
     setError("");
     setResult(null);
+    setInventoryContext(null);
 
     const keys = objects.map((item) => item.key.trim());
     if (objects.length === 0) {
@@ -134,6 +194,60 @@ export default function SavingsSimulator() {
           <p>Model storage-class changes before making any decision. Nothing is changed in AWS.</p>
         </div>
         <span className="simulation-tag">SIMULATION ONLY</span>
+      </div>
+
+      <div className="inventory-import">
+        <div>
+          <p className="section-label">M5 · REAL S3 INVENTORY</p>
+          <h3>Build a scenario from an actual bucket</h3>
+          <p>Load object metadata, apply the existing review rules, and estimate the impact. This scan is read-only.</p>
+        </div>
+        <div className="inventory-import-controls">
+          <button
+            type="button"
+            className="sim-secondary-button"
+            onClick={discoverBuckets}
+            disabled={bucketLoading}
+          >
+            {bucketLoading && buckets.length === 0 ? "Loading buckets..." : "Load S3 buckets"}
+          </button>
+          {buckets.length > 0 && (
+            <>
+              <label>
+                <span>S3 bucket</span>
+                <select value={selectedBucket} onChange={(event) => setSelectedBucket(event.target.value)}>
+                  {buckets.map((bucket) => (
+                    <option key={bucket.name} value={bucket.name}>{bucket.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                <span>Prefix (optional)</span>
+                <input value={prefix} onChange={(event) => setPrefix(event.target.value)} placeholder="logs/ or archive/" />
+              </label>
+              <label>
+                <span>Maximum objects (1–10,000)</span>
+                <input type="number" min="1" max="10000" value={maxObjects} onChange={(event) => setMaxObjects(event.target.value)} />
+              </label>
+              <button
+                type="button"
+                className="primary-button"
+                onClick={loadInventoryScenario}
+                disabled={bucketLoading}
+              >
+                {bucketLoading ? "Scanning..." : "Scan and simulate →"}
+              </button>
+            </>
+          )}
+        </div>
+        {inventoryContext && (
+          <p className="inventory-import-note">
+            Loaded {inventoryContext.inventory.object_count.toLocaleString()} objects from
+            <strong> {inventoryContext.bucket}</strong>.
+            {inventoryContext.inventory.scan_complete ? " Inventory scan complete." : " Partial scan: the configured object limit was reached."}
+            {" "}The results below are based on this scanned snapshot.
+          </p>
+        )}
       </div>
 
       <form onSubmit={runSimulation}>
@@ -259,6 +373,33 @@ export default function SavingsSimulator() {
             </div>
             <span className="simulation-tag">READ-ONLY</span>
           </div>
+
+          {inventoryContext && (
+            <div className="inventory-result-summary">
+              <h4>Inventory scan · {inventoryContext.bucket}</h4>
+              <p>
+                {inventoryContext.inventory.object_count.toLocaleString()} objects ·
+                {" "}{inventoryContext.inventory.pages_scanned} page(s) ·
+                {" "}{(inventoryContext.inventory.total_size_bytes / (1024 ** 3)).toFixed(3)} GiB scanned
+              </p>
+              <p className={inventoryContext.inventory.scan_complete ? "inventory-complete" : "inventory-partial"}>
+                {inventoryContext.review.warning}
+              </p>
+              {inventoryContext.analysis.recommendations.length > 0 && (
+                <details>
+                  <summary>Review {inventoryContext.analysis.recommendations.length} proposed transition(s)</summary>
+                  <ul>
+                    {inventoryContext.analysis.recommendations.map((item) => (
+                      <li key={item.key}>
+                        <strong>{item.key}</strong> · {item.current_storage_class} → {item.suggested_review}
+                        {" "}· {item.age_days} days since last modification
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+            </div>
+          )}
 
           <div className="result-cards">
             <article className="result-card">

@@ -79,7 +79,11 @@ export default function SavingsSimulator() {
       const response = await axios.get(`${API_URL}/aws/s3/buckets`);
       const availableBuckets = response.data.buckets || [];
       setBuckets(availableBuckets);
-      setSelectedBucket((current) => current || availableBuckets[0]?.name || "");
+      setSelectedBucket((current) =>
+        availableBuckets.some((bucket) => bucket.name === current)
+          ? current
+          : availableBuckets[0]?.name || ""
+      );
       if (availableBuckets.length === 0) {
         setError("No S3 buckets are available to the configured AWS identity.");
       }
@@ -192,7 +196,7 @@ export default function SavingsSimulator() {
     <section className="simulator-section">
       <div className="simulator-heading">
         <div>
-          <p className="section-label">M4 · WHAT-IF ANALYSIS</p>
+          <p className="section-label">M4–M5 · S3 STORAGE OPTIMIZATION</p>
           <h2>S3 Savings Simulator</h2>
           <p>Model storage-class changes before making any decision. Nothing is changed in AWS.</p>
         </div>
@@ -218,7 +222,11 @@ export default function SavingsSimulator() {
             <>
               <label>
                 <span>S3 bucket</span>
-                <select value={selectedBucket} onChange={(event) => setSelectedBucket(event.target.value)}>
+                <select value={selectedBucket} onChange={(event) => {
+                    setSelectedBucket(event.target.value);
+                    setResult(null);
+                    setInventoryContext(null);
+                  }}>
                   {buckets.map((bucket) => (
                     <option key={bucket.name} value={bucket.name}>{bucket.name}</option>
                   ))}

@@ -289,7 +289,11 @@ def post_savings_simulation():
         result = simulate_storage_scenario(
             objects=payload["objects"],
             transitions=payload["transitions"],
-            rates=load_storage_rates(),
+            rates=(
+                payload["rates"]
+                if "rates" in payload
+                else load_storage_rates()
+            ),
             region=os.getenv("AWS_REGION") or os.getenv("AWS_DEFAULT_REGION"),
         )
         return jsonify({"simulation": result})

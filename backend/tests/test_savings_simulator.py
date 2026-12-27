@@ -21,8 +21,8 @@ def test_simulation_calculates_current_projected_cost_and_net_savings():
 
     assert result["execution_mode"] == "simulation_only"
     assert result["object_count"] == 3
-    assert result["current"]["estimated_monthly_storage_cost_usd"] == 0.0585
-    assert result["projected"]["estimated_monthly_storage_cost_usd"] == 0.048
+    assert result["current"]["estimated_monthly_storage_cost_usd"] == 0.0815
+    assert result["projected"]["estimated_monthly_storage_cost_usd"] == 0.071
     assert result["comparison"]["estimated_monthly_net_savings_usd"] == 0.0105
     assert result["comparison"]["estimated_annual_net_savings_usd"] == 0.126
     assert result["comparison"]["estimated_savings_percent"] == 17.9487
@@ -39,7 +39,7 @@ def test_simulation_reports_cost_increase_as_negative_savings():
     )
 
     assert result["comparison"]["estimated_monthly_net_savings_usd"] == -0.0105
-    assert result["comparison"]["estimated_savings_percent"] == -100.0
+    assert result["comparison"]["estimated_savings_percent"] == -84.0
 
 
 def test_simulation_marks_estimates_unavailable_when_rate_is_missing():

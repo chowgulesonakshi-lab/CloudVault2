@@ -52,6 +52,7 @@ def test_inventory_savings_simulation_builds_scenario_from_s3_scan(client, monke
     payload = response.get_json()
     assert payload["bucket"] == "demo"
     assert payload["inventory"]["scan_complete"] is True
+    assert payload["analysis"]["scope"] == "bounded_bucket_scan"
     assert payload["inventory"]["prefix"] == "archive/"
     assert payload["analysis"]["recommendation_count"] == 1
     assert payload["simulation"]["object_count"] == 1
@@ -75,6 +76,7 @@ def test_inventory_savings_simulation_discloses_partial_scan(client, monkeypatch
     assert response.status_code == 200
     payload = response.get_json()
     assert payload["inventory"]["scan_complete"] is False
+    assert payload["analysis"]["scope"] == "partial_bucket_scan"
     assert payload["inventory"]["limit_reached"] is True
     assert "scanned subset" in payload["review"]["warning"]
     assert payload["simulation"]["execution_mode"] == "simulation_only"

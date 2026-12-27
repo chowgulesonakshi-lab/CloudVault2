@@ -282,3 +282,18 @@
     flex-direction: column;
   }
 }
+
+.class-breakdown {
+  margin-top: 20px;
+}
+
+.class-breakdown h4 {
+  margin: 0 0 10px;
+  color: #334155;
+  font-size: 13px;
+}
+
+.breakdown-table {
+  min-width: 680px;
+}
+

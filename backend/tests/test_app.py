@@ -73,3 +73,23 @@ def test_savings_simulation_endpoint_rejects_invalid_rates(client, monkeypatch):
 
     assert response.status_code == 400
     assert response.get_json()["error"] == "invalid rates"
+
+
+
+def test_savings_simulation_endpoint_accepts_explicit_rate_assumptions(client):
+    response = client.post(
+        "/api/savings/simulate",
+        json={
+            "objects": [
+                {"key": "archive.zip", "size_bytes": 1024 ** 3, "storage_class": "STANDARD"}
+            ],
+            "transitions": {"archive.zip": "STANDARD_IA"},
+            "rates": {"STANDARD": 0.023, "STANDARD_IA": 0.0125},
+        },
+    )
+
+    assert response.status_code == 200
+    simulation = response.get_json()["simulation"]
+    assert simulation["current"]["estimated_monthly_storage_cost_usd"] == 0.023
+    assert simulation["projected"]["estimated_monthly_storage_cost_usd"] == 0.0125
+    assert simulation["comparison"]["estimated_monthly_net_savings_usd"] == 0.0105

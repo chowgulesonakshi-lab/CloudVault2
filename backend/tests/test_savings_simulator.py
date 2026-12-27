@@ -27,6 +27,8 @@ def test_simulation_calculates_current_projected_cost_and_net_savings():
     assert result["comparison"]["estimated_annual_net_savings_usd"] == 0.126
     assert result["comparison"]["estimated_savings_percent"] == 12.8834
     assert result["comparison"]["changed_object_count"] == 1
+    assert result["current"]["storage_classes"]["STANDARD"]["estimated_monthly_storage_cost_usd"] == 0.069
+    assert result["projected"]["storage_classes"]["STANDARD_IA"]["estimated_monthly_storage_cost_usd"] == 0.025
     assert result["changes"][0]["from_storage_class"] == "STANDARD"
     assert result["changes"][0]["to_storage_class"] == "STANDARD_IA"
 

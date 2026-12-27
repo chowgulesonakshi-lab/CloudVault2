@@ -275,6 +275,87 @@ def get_full_s3_storage_analysis(bucket_name):
         return jsonify({"error": str(error)}), 400
 
 
+# Inventory-driven, read-only savings scenario built from a bounded S3 scan.
+@app.route("/api/aws/s3/buckets/<bucket_name>/savings-simulation", methods=["GET"])
+def get_inventory_savings_simulation(bucket_name):
+    """Build a what-if savings scenario from real S3 object metadata."""
+    try:
+        try:
+            max_objects = int(request.args.get("max_objects", "5000"))
+            candidate_age_days = int(request.args.get("candidate_age_days", "90"))
+        except (TypeError, ValueError):
+            return jsonify({"error": "max_objects and candidate_age_days must be integers"}), 400
+
+        if not 1 <= max_objects <= 10000:
+            return jsonify({"error": "max_objects must be between 1 and 10000"}), 400
+        if not 1 <= candidate_age_days <= 3650:
+            return jsonify({"error": "candidate_age_days must be between 1 and 3650"}), 400
+
+        inventory = scan_s3_bucket_objects(
+            bucket_name=bucket_name,
+            max_objects=max_objects,
+            prefix=request.args.get("prefix"),
+        )
+        rates = load_storage_rates()
+        region = os.getenv("AWS_REGION") or os.getenv("AWS_DEFAULT_REGION")
+        analysis = analyze_storage_page(
+            inventory["objects"],
+            rates=rates,
+            region=region,
+            candidate_age_days=candidate_age_days,
+        )
+        transitions = {
+            item["key"]: item["suggested_review"]
+            for item in analysis["recommendations"]
+            if item.get("key") and item.get("suggested_review")
+        }
+        simulation = simulate_storage_scenario(
+            objects=inventory["objects"],
+            transitions=transitions,
+            rates=rates,
+            region=region,
+        )
+
+        return jsonify({
+            "bucket": bucket_name,
+            "inventory": {
+                "object_count": inventory["object_count"],
+                "total_size_bytes": inventory["total_size_bytes"],
+                "pages_scanned": inventory["pages_scanned"],
+                "scan_complete": inventory["scan_complete"],
+                "limit_reached": inventory["limit_reached"],
+                "prefix": request.args.get("prefix"),
+                "max_objects": max_objects,
+            },
+            "analysis": analysis,
+            "simulation": simulation,
+            "review": {
+                "proposed_transition_count": len(transitions),
+                "execution_mode": "manual_review_only",
+                "warning": (
+                    "This scenario covers only the scanned subset because the scan limit was reached."
+                    if not inventory["scan_complete"] else
+                    "Review access patterns, retrieval costs, and lifecycle constraints before acting."
+                ),
+            },
+        })
+    except NoCredentialsError:
+        return jsonify({"error": "AWS credentials are not configured"}), 503
+    except ClientError as error:
+        error_code = error.response.get("Error", {}).get("Code", "Unknown")
+        if error_code in {"AccessDenied", "AccessDeniedException", "AllAccessDisabled"}:
+            return jsonify({"error": "AWS identity is not allowed to list objects in this bucket"}), 403
+        if error_code in {"NoSuchBucket", "NotFound"}:
+            return jsonify({"error": "S3 bucket was not found"}), 404
+        if error_code in {"InvalidToken", "InvalidArgument"}:
+            return jsonify({"error": "The S3 inventory request parameters are invalid"}), 400
+        return jsonify({"error": "AWS could not complete the inventory savings simulation"}), 502
+    except BotoCoreError:
+        return jsonify({"error": "Unable to communicate with AWS"}), 502
+    except (ValueError, TypeError, RuntimeError, json.JSONDecodeError) as error:
+        return jsonify({"error": str(error)}), 400
+
+
 # Read-only what-if savings simulation using a supplied inventory snapshot.
 @app.route("/api/savings/simulate", methods=["POST"])
 def post_savings_simulation():

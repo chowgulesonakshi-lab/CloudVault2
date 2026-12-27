@@ -89,3 +89,9 @@ def test_simulation_rejects_invalid_inputs(objects, transitions, rates, message)
 def test_simulation_rejects_boolean_rates():
     with pytest.raises(ValueError, match="non-negative numbers"):
         simulate_storage_scenario([], {}, {"STANDARD": True})
+
+
+
+def test_simulation_rejects_non_finite_rates():
+    with pytest.raises(ValueError, match="non-negative numbers"):
+        simulate_storage_scenario([], {}, {"STANDARD": float("inf")})

@@ -27,7 +27,7 @@ def client():
     cloudvault_app.app.config["TESTING"] = True
     with cloudvault_app.app.app_context():
         db.create_all()
-        yield cloudvault_app.app.testclient
+        yield cloudvault_app.app.test_client()
         db.session.remove()
         db.drop_all()
 

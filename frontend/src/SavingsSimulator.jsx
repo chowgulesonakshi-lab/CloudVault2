@@ -113,7 +113,7 @@ export default function SavingsSimulator() {
       const response = await axios.post(`${API_URL}/savings/simulate`, {
         objects: inventory,
         transitions,
-        rates,
+        ...(Object.keys(rates).length > 0 ? { rates } : {}),
       });
       setResult(response.data.simulation);
     } catch (requestError) {

@@ -27,7 +27,7 @@ def client():
     cloudvault_app.app.config["TESTING"] = True
     with cloudvault_app.app.app_context():
         db.create_all()
-        yield cloudvault_app.app.test_client()
+        yield cloudvault_app.app.testclient
         db.session.remove()
         db.drop_all()
 
@@ -68,7 +68,7 @@ def test_inventory_savings_simulation_discloses_partial_scan(client, monkeypatch
     )
     monkeypatch.setattr(cloudvault_app, "load_storage_rates", lambda: {})
 
-    response = _client().get(
+    response = client.get(
         "/api/aws/s3/buckets/demo/savings-simulation"
     )
 
@@ -81,7 +81,7 @@ def test_inventory_savings_simulation_discloses_partial_scan(client, monkeypatch
 
 
 def test_inventory_savings_simulation_rejects_invalid_scan_limit(client):
-    response = _client().get(
+    response = client.get(
         "/api/aws/s3/buckets/demo/savings-simulation?max_objects=10001"
     )
 

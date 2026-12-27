@@ -73,6 +73,8 @@ def test_analysis_flags_old_large_standard_object_with_savings_estimate():
     assert "access frequency" in recommendation["caveat"]
     assert result["optimization_summary"]["estimated_monthly_savings_usd"] == 0.0105
     assert result["optimization_summary"]["execution_mode"] == "manual_review_only"
+    assert result["optimization_summary"]["candidates_with_savings_estimates"] == 1
+    assert result["optimization_summary"]["candidates_without_savings_estimates"] == 0
 
 
 def test_analysis_keeps_review_candidate_but_marks_savings_unavailable_without_target_rate():
@@ -94,6 +96,8 @@ def test_analysis_keeps_review_candidate_but_marks_savings_unavailable_without_t
     assert result["recommendations"][0]["savings_status"] == "missing_storage_class_rates"
     assert result["optimization_summary"]["estimated_monthly_savings_usd"] is None
     assert result["optimization_summary"]["savings_estimate_status"] == "missing_candidate_rates"
+    assert result["optimization_summary"]["candidates_with_savings_estimates"] == 0
+    assert result["optimization_summary"]["candidates_without_savings_estimates"] == 1
 
 
 def test_analysis_does_not_recommend_small_or_recent_objects():

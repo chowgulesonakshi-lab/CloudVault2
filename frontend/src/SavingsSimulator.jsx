@@ -81,7 +81,7 @@ export default function SavingsSimulator() {
       setError("Object keys must be unique.");
       return;
     }
-    if (objects.some((item) => !Number.isFinite(Number(item.sizeGiB)) || Number(item.sizeGiB) < 0)) {
+    if (objects.some((item) => item.sizeGiB === "" || !Number.isFinite(Number(item.sizeGiB)) || Number(item.sizeGiB) < 0)) {
       setError("Object sizes must be valid non-negative GiB values.");
       return;
     }

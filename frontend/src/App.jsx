@@ -49,6 +49,7 @@ function App() {
   const [loadingScan, setLoadingScan] = useState(false);
   const [loadingLifecycle, setLoadingLifecycle] = useState(false);
   const [error, setError] = useState("");
+  const [demoMode, setDemoMode] = useState(false);
 
   const selectedBucketData = useMemo(
     () => buckets.find((bucket) => bucket.name === selectedBucket),
@@ -119,15 +120,31 @@ function App() {
   }, [loadBuckets]);
 
   useEffect(() => {
+    if (demoMode) return;
     setScan(null);
     setLifecycle(null);
-  }, [selectedBucket]);
+  }, [selectedBucket, demoMode]);
 
   const analysis = scan?.analysis;
   const inventory = scan?.inventory;
   const optimization = analysis?.optimization_summary;
   const storageClasses = analysis?.storage_classes || {};
   const bucketCount = buckets.length;
+  const enableDemoMode = () => {
+    setDemoMode(true); setError(""); setApiState("demo");
+    const demoBuckets = [{ name: "campus-archive-demo", created_at: "2025-02-14T10:00:00Z" }, { name: "application-assets-demo", created_at: "2025-06-03T08:30:00Z" }];
+    setBuckets(demoBuckets); setSelectedBucket(demoBuckets[0].name);
+    setScan({ bucket: "campus-archive-demo", inventory: { object_count: 1248, total_size_bytes: 8796093022208, pages_scanned: 3, scan_complete: true }, analysis: { recommendation_count: 3, optimization_summary: { candidate_count: 3, candidate_size_bytes: 3221225472000, estimated_monthly_savings_usd: 31.42 }, storage_classes: { STANDARD: { object_count: 730, size_bytes: 5368709120000 }, STANDARD_IA: { object_count: 318, size_bytes: 2684354560000 }, GLACIER: { object_count: 200, size_bytes: 744000000000 } }, recommendations: [
+      { key: "exports/2024/annual-report.zip", reason: "Older object; review access history before considering a lower-cost class.", age_days: 286, size_bytes: 1073741824000, estimated_monthly_savings_usd: 10.48 },
+      { key: "media/event-recordings.tar", reason: "Large object with an old last-modified date; validate retrieval needs.", age_days: 214, size_bytes: 1610612736000, estimated_monthly_savings_usd: 15.72 },
+      { key: "backups/legacy-snapshot.bin", reason: "Potential archival candidate; confirm retention and restore requirements.", age_days: 401, size_bytes: 536870912000, estimated_monthly_savings_usd: 5.22 }
+    ] } });
+    setLifecycle({ bucket: "campus-archive-demo", analysis: { rule_count: 2, enabled_rule_count: 1, disabled_rule_count: 1, recommendation_count: 2, recommendations: [
+      { rule_id: "archive-after-90-days", code: "disabled_rule", severity: "warning", message: "A lifecycle rule is currently disabled.", suggestion: "Review whether the rule is still required and whether its status is intentional." },
+      { rule_id: "old-uploads", code: "transition_without_expiration", severity: "info", message: "A transition is configured without an expiration action.", suggestion: "Confirm whether long-term retention is intentional and document the retention requirement." }
+    ] } });
+  };
+  const exitDemoMode = () => { setDemoMode(false); setScan(null); setLifecycle(null); setBuckets([]); setSelectedBucket(""); setApiState("checking"); loadBuckets(); };
 
   const renderLifecycle = () => (
     <section className="panel">
@@ -258,12 +275,13 @@ function App() {
         <a className="brand-lockup" href="#" onClick={(event) => { event.preventDefault(); setActiveTab("overview"); }}><span className="brand-mark">☁</span><span><strong>CloudVault <b>2</b></strong><small>S3 STORAGE INTELLIGENCE</small></span></a>
         <div className="nav-caption">WORKSPACE</div>
         <nav>{NAV_ITEMS.map((item) => <button key={item.id} className={activeTab === item.id ? "nav-item active" : "nav-item"} onClick={() => setActiveTab(item.id)}><span>{item.icon}</span>{item.label}</button>)}</nav>
-        <div className="sidebar-bottom"><div className="aws-mark">POWERED BY <strong>aws</strong></div><div className="connection-card"><span className={`connection-dot ${apiState}`} /><div><strong>{apiState === "online" ? "API connected" : apiState === "checking" ? "Checking API" : "API unavailable"}</strong><small>{bucketCount} bucket(s) visible</small></div></div></div>
+        <div className="sidebar-bottom"><div className="aws-mark">POWERED BY <strong>aws</strong></div><div className="connection-card"><span className={`connection-dot ${apiState}`} /><div><strong>{apiState === "demo" ? "Demo environment" : apiState === "online" ? "API connected" : apiState === "checking" ? "Checking API" : "API unavailable"}</strong><small>{bucketCount} bucket(s) visible</small></div></div></div>
       </aside>
 
       <main className="dashboard-main">
-        <header className="topbar"><div><span className="breadcrumb">CloudVault 2</span><span className="breadcrumb-divider">/</span><strong>{NAV_ITEMS.find((item) => item.id === activeTab)?.label}</strong></div><div className="topbar-actions"><span className="region-label">{selectedBucketData?.name || "No bucket selected"}</span><button className="avatar" aria-label="Profile">S</button></div></header>
+        <header className="topbar"><div><span className="breadcrumb">CloudVault 2</span><span className="breadcrumb-divider">/</span><strong>{NAV_ITEMS.find((item) => item.id === activeTab)?.label}</strong></div><div className="topbar-actions">{demoMode && <span className="demo-status">SIMULATED DATA</span>}<button className="button button-outline demo-toggle" onClick={demoMode ? exitDemoMode : enableDemoMode}>{demoMode ? "Exit demo" : "Try demo"}</button><span className="region-label">{selectedBucketData?.name || "No bucket selected"}</span><button className="avatar" aria-label="Profile">S</button></div></header>
         <div className="page-content">
+          {demoMode && <div className="demo-banner"><strong>Demo environment</strong><span>All bucket names, object counts, recommendations and savings shown are simulated examples. No AWS account is connected or changed.</span></div>}
           {error && <div className="error-banner" role="alert"><span>!</span>{error}<button onClick={() => setError("")} aria-label="Dismiss error">×</button></div>}
           {activeTab === "overview" && renderOverview()}
           {activeTab === "buckets" && renderBucketTable()}

@@ -457,8 +457,14 @@ function App() {
             <strong>Evaluate {item.suggested_review || "a lower-cost storage class"}</strong>
             <p>Consider this only if access history confirms the object is rarely needed. Compare retrieval and restore requirements before making a change.</p>
           </div>
-          <div className="candidate-explanation"><span className="candidate-section-label">WHY IT WAS FLAGGED</span><p>{item.reason || "This object meets the age and size review thresholds."}</p></div>
-          <div className="candidate-caution"><span className="candidate-section-label">CHECK BEFORE ACTING</span><p>{item.caveat || "Last-modified age is not access history. Confirm actual access frequency and retrieval requirements."}</p></div>
+          <details className="candidate-disclosure">
+            <summary>Why we're suggesting this</summary>
+            <p>{item.reason || "This file is relatively large and has not been modified for a while. That makes it worth reviewing, but it does not tell us how often the file is opened."}</p>
+          </details>
+          <details className="candidate-disclosure candidate-disclosure-caution">
+            <summary>Before changing it</summary>
+            <p>{item.caveat || "Check how often the file is accessed and whether quick retrieval matters. Standard-IA may add retrieval charges."}</p>
+          </details>
         </article>)}</div>
         <p className="disclaimer">{demoMode ? "Demo results use the same simulated objects shown in Bucket Analysis. Last-modified age is a review signal, not proof of infrequent access. Confirm access patterns before changing storage class." : "These are review candidates, not automatic instructions to change storage class. Last-modified age does not reveal access frequency; confirm access patterns before acting."}</p>
       </>}

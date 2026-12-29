@@ -339,7 +339,12 @@ function App() {
         <div>
           <p className="eyebrow">READ-ONLY POLICY REVIEW</p>
           <h2>Lifecycle intelligence</h2>
-          <p>Inspect the selected bucket's existing S3 lifecycle rules and review advisory findings.</p>
+          <p>Review the retention, transition and expiration rules configured for one S3 bucket.</p>
+          <label className="lifecycle-bucket-picker">Bucket
+            <select value={selectedBucket} onChange={(event) => setSelectedBucket(event.target.value)} disabled={buckets.length === 0}>
+              {buckets.map((bucket) => <option key={bucket.name} value={bucket.name}>{bucket.name}</option>)}
+            </select>
+          </label>
         </div>
         <button className="button button-primary" onClick={loadLifecycle} disabled={!selectedBucket || loadingLifecycle}>
           {loadingLifecycle ? "Analyzing…" : "Analyze lifecycle rules"}
@@ -549,7 +554,7 @@ function App() {
           {activeTab === "buckets" && renderBucketTable()}
           {activeTab === "optimization" && renderOptimization()}
           {activeTab === "simulator" && <SavingsSimulator demoMode={demoMode} selectedBucket={selectedBucket} demoObjects={DEMO_OBJECTS[selectedBucket] || []} />}
-          {activeTab === "lifecycle" && <>{renderBucketTable()}{renderLifecycle()}</>}
+          {activeTab === "lifecycle" && renderLifecycle()}
         </div>
         <footer className="dashboard-footer"><span>CloudVault 2 · AWS S3 Storage Intelligence</span><span>Read-only analysis · No automatic AWS changes</span></footer>
       </main>

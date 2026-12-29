@@ -9,15 +9,7 @@ const STORAGE_CLASSES = [
   { value: "STANDARD_IA", label: "S3 Standard-IA" },
 ];
 
-const initialObjects = [
-  {
-    id: 1,
-    key: "archive/report.zip",
-    sizeGiB: "1",
-    currentClass: "STANDARD",
-    targetClass: "STANDARD_IA",
-  },
-];
+const initialObjects = [];
 
 function formatUsd(value) {
   if (value === null || value === undefined) return "Unavailable";
@@ -196,17 +188,17 @@ export default function SavingsSimulator() {
     <section className="simulator-section">
       <div className="simulator-heading">
         <div>
-          <p className="section-label">M4–M5 · S3 STORAGE OPTIMIZATION</p>
-          <h2>S3 Savings Simulator</h2>
-          <p>Model storage-class changes before making any decision. Nothing is changed in AWS.</p>
+          <p className="section-label">COST PLANNING</p>
+          <h2>S3 savings simulator</h2>
+          <p>Compare hypothetical storage-class changes using your inventory or a custom scenario. No changes are made to AWS.</p>
         </div>
         <span className="simulation-tag">SIMULATION ONLY</span>
       </div>
 
       <div className="inventory-import">
         <div>
-          <p className="section-label">M5 · REAL S3 INVENTORY</p>
-          <h3>Build a scenario from an actual bucket</h3>
+          <p className="section-label">USE YOUR AWS INVENTORY</p>
+          <h3>Start with a real S3 bucket</h3>
           <p>Load object metadata, apply the existing review rules, and estimate the impact. This scan is read-only.</p>
         </div>
         <div className="inventory-import-controls">
@@ -264,8 +256,8 @@ export default function SavingsSimulator() {
       <form onSubmit={runSimulation}>
         <div className="simulator-subheading">
           <div>
-            <h3>Inventory scenario</h3>
-            <p>Enter objects from an inventory snapshot and choose a hypothetical target class.</p>
+            <h3>Custom scenario</h3>
+            <p>Add object details to model a hypothetical storage-class transition.</p>
           </div>
           <button type="button" className="sim-secondary-button" onClick={addObject}>+ Add object</button>
         </div>
@@ -282,7 +274,9 @@ export default function SavingsSimulator() {
               </tr>
             </thead>
             <tbody>
-              {objects.map((item) => (
+              {objects.length === 0 ? (
+                <tr><td className="scenario-empty" colSpan="5">No custom objects added. Load an S3 inventory above or add an object to build a scenario.</td></tr>
+              ) : objects.map((item) => (
                 <tr key={item.id}>
                   <td>
                     <input

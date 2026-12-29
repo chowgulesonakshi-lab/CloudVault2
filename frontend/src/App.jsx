@@ -522,7 +522,7 @@ function App() {
           {activeTab === "overview" && renderOverview()}
           {activeTab === "buckets" && renderBucketTable()}
           {activeTab === "optimization" && renderOptimization()}
-          {activeTab === "simulator" && <SavingsSimulator />}
+          {activeTab === "simulator" && <SavingsSimulator demoMode={demoMode} selectedBucket={selectedBucket} demoObjects={DEMO_OBJECTS[selectedBucket] || []} />}
           {activeTab === "lifecycle" && <>{renderBucketTable()}{renderLifecycle()}</>}
         </div>
         <footer className="dashboard-footer"><span>CloudVault 2 · AWS S3 Storage Intelligence</span><span>Read-only analysis · No automatic AWS changes</span></footer>

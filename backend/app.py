@@ -16,6 +16,101 @@ from storage_intelligence import analyze_storage_page, load_storage_rates
 from savings_simulator import simulate_storage_scenario
 from lifecycle_intelligence import analyze_lifecycle_configuration
 
+# Public AWS Price List lookup. Prices are informational USD per GB-month.
+_S3_PRICE_CACHE = {}
+_S3_PRICE_CACHE_TTL_SECONDS = 86400
+
+def fetch_s3_storage_rates(region, requested_classes):
+    """Fetch current regional S3 storage rates from AWS's public offer files."""
+    import time
+    from urllib.request import urlopen
+    from urllib.error import URLError, HTTPError
+
+    if not isinstance(region, str) or not region.strip():
+        raise ValueError("A bucket region is required to retrieve regional S3 prices.")
+    region = region.strip()
+    classes = {str(value).upper() for value in requested_classes}
+    cache_key = (region, tuple(sorted(classes)))
+    cached = _S3_PRICE_CACHE.get(cache_key)
+    if cached and time.time() - cached["fetched_at"] < _S3_PRICE_CACHE_TTL_SECONDS:
+        return cached["payload"]
+
+    base = "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonS3/current"
+    with urlopen(base + "/region_index.json", timeout=15) as response:
+        region_index = json.loads(response.read().decode("utf-8"))
+    region_info = region_index.get("regions", {}).get(region)
+    if not region_info:
+        raise ValueError("AWS does not publish an S3 price list for region " + region)
+    location = region_info.get("region") or region_info.get("name")
+    if not location:
+        raise ValueError("AWS region metadata did not include a pricing location.")
+
+    with urlopen(base + "/" + region + "/index.json", timeout=30) as response:
+        offer = json.loads(response.read().decode("utf-8"))
+
+    volume_map = {
+        "STANDARD": {"Standard"},
+        "STANDARD_IA": {"Standard - Infrequent Access"},
+        "ONEZONE_IA": {"One Zone - Infrequent Access"},
+        "INTELLIGENT_TIERING": {"Intelligent-Tiering"},
+        "GLACIER": {"Amazon Glacier"},
+        "GLACIER_IR": {"Glacier Instant Retrieval"},
+        "DEEP_ARCHIVE": {"Glacier Deep Archive"},
+        "REDUCED_REDUNDANCY": {"Reduced Redundancy"},
+    }
+    rates = {}
+    matched = {}
+    for sku, product in offer.get("products", {}).items():
+        attrs = product.get("attributes", {})
+        if product.get("productFamily") != "Storage":
+            continue
+        if attrs.get("location") != location or attrs.get("locationType") != "AWS Region":
+            continue
+        volume_type = attrs.get("volumeType")
+        for storage_class in classes:
+            if volume_type not in volume_map.get(storage_class, set()):
+                continue
+            for term in offer.get("terms", {}).get("OnDemand", {}).get(sku, {}).values():
+                for dimension in term.get("priceDimensions", {}).values():
+                    unit = str(dimension.get("unit", "")).lower()
+                    if unit not in {"gb-mo", "gb-month"}:
+                        continue
+                    if dimension.get("beginRange", "0") != "0":
+                        continue
+                    usd = dimension.get("pricePerUnit", {}).get("USD")
+                    try:
+                        rate = float(usd)
+                    except (TypeError, ValueError):
+                        continue
+                    if rate <= 0:
+                        continue
+                    # Prefer the base storage tier; avoid request/overhead SKUs.
+                    usage = attrs.get("usagetype", "")
+                    if "TimedStorage" not in usage:
+                        continue
+                    matched.setdefault(storage_class, []).append(rate)
+    for storage_class, values in matched.items():
+        # Multiple availability/usage SKUs can describe the same class. Keep
+        # the lowest matching base-tier rate and disclose the tier assumption.
+        rates[storage_class] = min(values)
+
+    missing = sorted(classes - set(rates))
+    payload = {
+        "region": region,
+        "location": location,
+        "currency": "USD",
+        "unit": "GB-month",
+        "rates": rates,
+        "missing_storage_classes": missing,
+        "source": "AWS Price List Bulk API · AmazonS3 current offer file",
+        "published_at": offer.get("publicationDate"),
+        "fetched_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "cache_ttl_seconds": _S3_PRICE_CACHE_TTL_SECONDS,
+        "pricing_note": "Uses the first published storage tier. Higher-volume tier discounts, retrieval, requests, minimum-duration charges, minimum billable sizes and taxes are not included.",
+    }
+    _S3_PRICE_CACHE[cache_key] = {"fetched_at": time.time(), "payload": payload}
+    return payload
+
 load_dotenv()
 
 app = Flask(__name__)
@@ -424,6 +519,21 @@ def post_savings_simulation():
     except (json.JSONDecodeError,):
         return jsonify({"error": "Invalid JSON request body"}), 400
 
+
+
+@app.route("/api/pricing/s3", methods=["GET"])
+def get_s3_pricing():
+    """Return current public S3 storage rates for a region and requested classes."""
+    region = request.args.get("region", "").strip()
+    classes = [item.strip().upper() for item in request.args.get("classes", "").split(",") if item.strip()]
+    if not region or not classes:
+        return jsonify({"error": "region and at least one storage class are required"}), 400
+    try:
+        return jsonify(fetch_s3_storage_rates(region, classes))
+    except (URLError, HTTPError, TimeoutError) as error:
+        return jsonify({"error": "Could not retrieve AWS's current S3 price list: " + str(error)}), 502
+    except (ValueError, KeyError, json.JSONDecodeError) as error:
+        return jsonify({"error": str(error)}), 502
 
 # Home route
 @app.route("/", methods=["GET"])

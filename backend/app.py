@@ -10,7 +10,7 @@ from botocore.exceptions import BotoCoreError, ClientError, NoCredentialsError
 
 from aws_storage import (\n    list_s3_buckets, list_s3_objects, scan_s3_bucket_objects,\n    get_s3_lifecycle_configuration,\n)
 from storage_intelligence import analyze_storage_page, load_storage_rates
-from savings_simulator import simulate_storage_scenario\nfrom lifecycle_intelligence import analyze_lifecycle_configuration
+from savings_simulator import simulate_storage_scenario\nfrom lifecycle_intelligence import analyze_lifecycle_configuration\nfrom lifecycle_intelligence import analyze_lifecycle_configuration
 
 load_dotenv()
 

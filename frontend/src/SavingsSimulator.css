@@ -31,8 +31,8 @@
 .simulator-subheading h3,.rate-assumptions h3,.results-title h3{margin:0;color:#f0effb;font:600 15px 'Space Grotesk'}
 .scenario-table-wrap{width:100%;overflow-x:auto;border:1px solid rgba(164,158,221,.16);border-radius:11px;background:#111323}
 .scenario-table{width:100%;min-width:690px;border-collapse:collapse;text-align:left}
-.scenario-table th{background:#1b1d34;color:#a9abc5;font-size:9px;text-transform:uppercase;letter-spacing:.8px;padding:13px 11px}
-.scenario-table td{border-top:1px solid rgba(164,158,221,.12);padding:10px 8px;color:#e3e2f1}
+.scenario-table th{background:#1b1d34;color:#a9abc5!important;font-size:9px!important;line-height:1.4;text-transform:uppercase;letter-spacing:.8px;padding:13px 11px}
+.scenario-table td{border-top:1px solid rgba(164,158,221,.12);padding:10px 8px;color:#e3e2f1!important;font-size:11px!important;line-height:1.45}
 .scenario-table td:first-child{min-width:190px}
 .scenario-table input,.scenario-table select{min-width:90px}
 .scenario-empty{text-align:center!important;padding:23px!important;color:#9295b2!important;font-size:11px}

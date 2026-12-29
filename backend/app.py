@@ -7,6 +7,7 @@ from werkzeug.utils import secure_filename
 from flask_sqlalchemy import SQLAlchemy
 from dotenv import load_dotenv
 from botocore.exceptions import (BotoCoreError, ClientError, NoCredentialsError, PartialCredentialsError)
+from urllib.error import URLError, HTTPError
 
 from aws_storage import (
     list_s3_buckets, list_s3_objects, scan_s3_bucket_objects,
@@ -24,7 +25,6 @@ def fetch_s3_storage_rates(region, requested_classes):
     """Fetch current regional S3 storage rates from AWS's public offer files."""
     import time
     from urllib.request import urlopen
-    from urllib.error import URLError, HTTPError
 
     if not isinstance(region, str) or not region.strip():
         raise ValueError("A bucket region is required to retrieve regional S3 prices.")
@@ -41,12 +41,34 @@ def fetch_s3_storage_rates(region, requested_classes):
     region_info = region_index.get("regions", {}).get(region)
     if not region_info:
         raise ValueError("AWS does not publish an S3 price list for region " + region)
-    location = region_info.get("region") or region_info.get("name")
-    if not location:
-        raise ValueError("AWS region metadata did not include a pricing location.")
+    # AWS region_index.json identifies regional files by currentVersionUrl;
+    # it does not contain a human-readable region name.
+    offer_path = region_info.get("currentVersionUrl") or region_info.get("versionUrl")
+    if offer_path:
+        offer_url = "https://pricing.us-east-1.amazonaws.com" + offer_path
+    else:
+        # Compatibility fallback for older index formats.
+        offer_url = base + "/" + region + "/index.json"
 
-    with urlopen(base + "/" + region + "/index.json", timeout=30) as response:
+    with urlopen(offer_url, timeout=30) as response:
         offer = json.loads(response.read().decode("utf-8"))
+
+    # The regional offer file contains the authoritative AWS location label
+    # on its storage products (for example, "Asia Pacific (Mumbai)").
+    location = next(
+        (
+            product.get("attributes", {}).get("location")
+            for product in offer.get("products", {}).values()
+            if product.get("productFamily") == "Storage"
+            and product.get("attributes", {}).get("locationType") == "AWS Region"
+            and product.get("attributes", {}).get("location")
+        ),
+        None,
+    )
+    if not location:
+        raise ValueError(
+            "AWS regional price list did not contain a regional storage location."
+        )
 
     volume_map = {
         "STANDARD": {"Standard"},

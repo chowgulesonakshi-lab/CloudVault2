@@ -80,3 +80,80 @@ def test_rejects_invalid_configuration_shape():
 
     with pytest.raises(ValueError):
         analyze_lifecycle_configuration({"Rules": [None]})
+
+from botocore.exceptions import ClientError
+
+import app as cloudvault_app
+from app import db
+from aws_storage import get_s3_lifecycle_configuration
+
+
+@pytest.fixture
+def client():
+    cloudvault_app.app.config["TESTING"] = True
+    with cloudvault_app.app.app_context():
+        db.create_all()
+        yield cloudvault_app.app.test_client()
+        db.session.remove()
+        db.drop_all()
+
+
+def test_get_lifecycle_configuration_returns_aws_response():
+    class FakeS3:
+        def get_bucket_lifecycle_configuration(self, **kwargs):
+            assert kwargs == {"Bucket": "demo"}
+            return {"Rules": [{"ID": "archive", "Status": "Enabled"}]}
+
+    result = get_s3_lifecycle_configuration("demo", client=FakeS3())
+    assert result["Rules"][0]["ID"] == "archive"
+
+
+def test_get_lifecycle_configuration_treats_missing_policy_as_empty():
+    class FakeS3:
+        def get_bucket_lifecycle_configuration(self, **kwargs):
+            raise ClientError(
+                {"Error": {"Code": "NoSuchLifecycleConfiguration", "Message": "No config"}},
+                "GetBucketLifecycleConfiguration",
+            )
+
+    assert get_s3_lifecycle_configuration("demo", client=FakeS3()) == {"Rules": []}
+
+
+def test_lifecycle_analysis_endpoint_returns_read_only_findings(client, monkeypatch):
+    monkeypatch.setattr(
+        cloudvault_app,
+        "get_s3_lifecycle_configuration",
+        lambda bucket_name: {
+            "Rules": [{
+                "ID": "archive",
+                "Status": "Enabled",
+                "Filter": {"Prefix": "archive/"},
+                "Transitions": [{"Days": 90, "StorageClass": "GLACIER"}],
+            }]
+        },
+    )
+
+    response = client.get("/api/aws/s3/buckets/demo/lifecycle-analysis")
+
+    assert response.status_code == 200
+    payload = response.get_json()
+    assert payload["bucket"] == "demo"
+    assert payload["analysis"]["rule_count"] == 1
+    assert payload["analysis"]["recommendations"][0]["code"] == "transition_without_expiration"
+    assert payload["analysis"]["execution_mode"] == "read_only_analysis"
+
+
+def test_lifecycle_analysis_endpoint_maps_missing_bucket_to_404(client, monkeypatch):
+    monkeypatch.setattr(
+        cloudvault_app,
+        "get_s3_lifecycle_configuration",
+        lambda bucket_name: (_ for _ in ()).throw(
+            ClientError(
+                {"Error": {"Code": "NoSuchBucket", "Message": "Missing"}},
+                "GetBucketLifecycleConfiguration",
+            )
+        ),
+    )
+
+    response = client.get("/api/aws/s3/buckets/missing/lifecycle-analysis")
+    assert response.status_code == 404

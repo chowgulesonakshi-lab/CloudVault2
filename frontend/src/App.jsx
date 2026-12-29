@@ -449,7 +449,17 @@ function App() {
       <div className="panel-heading"><div><p className="eyebrow">MANUAL REVIEW ONLY</p><h2>Storage optimization</h2><p>Review object-level candidates from the selected bucket's bounded inventory scan.</p></div><button className="button button-primary" onClick={runStorageScan} disabled={!selectedBucket || loadingScan}>{loadingScan ? "Analyzing…" : demoMode ? "Analyze demo inventory" : "Run inventory scan"}</button></div>
       {!analysis ? <div className="empty-state"><span className="empty-symbol">✧</span><h3>No optimization analysis yet</h3><p>Run an inventory scan to identify review candidates.</p></div> : <>
         <div className="mini-metrics"><div><span>Review candidates</span><strong>{analysis.recommendation_count}</strong></div><div><span>Candidate storage</span><strong>{formatBytes(optimization.candidate_size_bytes)}</strong></div></div>
-        <div className="candidate-list">{analysis.recommendations.map((item) => <article className="candidate-row" key={item.key}><div><strong>{item.key}</strong><p>{item.reason}</p><small>{item.age_days} days since last modification · {formatBytes(item.size_bytes)}</small></div></article>)}</div>
+        <div className="candidate-list">{analysis.recommendations.map((item) => <article className="candidate-card" key={item.key}>
+          <div className="candidate-card-heading"><strong>{item.key}</strong><span className="candidate-review-tag">REVIEW SUGGESTED</span></div>
+          <div className="candidate-card-meta"><span>{item.current_storage_class || "STANDARD"}</span><span>{formatBytes(item.size_bytes)}</span><span>{item.age_days} days since last modification</span></div>
+          <div className="candidate-guidance">
+            <span className="candidate-section-label">SUGGESTED ACTION</span>
+            <strong>Evaluate {item.suggested_review || "a lower-cost storage class"}</strong>
+            <p>Consider this only if access history confirms the object is rarely needed. Compare retrieval and restore requirements before making a change.</p>
+          </div>
+          <div className="candidate-explanation"><span className="candidate-section-label">WHY IT WAS FLAGGED</span><p>{item.reason || "This object meets the age and size review thresholds."}</p></div>
+          <div className="candidate-caution"><span className="candidate-section-label">CHECK BEFORE ACTING</span><p>{item.caveat || "Last-modified age is not access history. Confirm actual access frequency and retrieval requirements."}</p></div>
+        </article>)}</div>
         <p className="disclaimer">{demoMode ? "Demo results use the same simulated objects shown in Bucket Analysis. Last-modified age is a review signal, not proof of infrequent access. Confirm access patterns before changing storage class." : "These are review candidates, not automatic instructions to change storage class. Last-modified age does not reveal access frequency; confirm access patterns before acting."}</p>
       </>}
     </section>

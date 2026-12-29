@@ -128,3 +128,17 @@ def scan_s3_bucket_objects(
         "scan_complete": not has_more,
         "limit_reached": has_more and len(objects) >= max_objects,
     }
+
+
+def get_s3_lifecycle_configuration(bucket_name, client=None):
+    """Read a bucket lifecycle configuration without changing the bucket."""
+    s3 = client or create_s3_client()
+    try:
+        return s3.get_bucket_lifecycle_configuration(Bucket=bucket_name)
+    except Exception as error:
+        # A bucket without lifecycle rules is a valid, analyzable state.
+        response = getattr(error, "response", {})
+        code = response.get("Error", {}).get("Code")
+        if code == "NoSuchLifecycleConfiguration":
+            return {"Rules": []}
+        raise

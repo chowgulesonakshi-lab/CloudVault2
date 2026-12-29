@@ -10,7 +10,7 @@ from botocore.exceptions import (BotoCoreError, ClientError, NoCredentialsError,
 
 from aws_storage import (
     list_s3_buckets, list_s3_objects, scan_s3_bucket_objects,
-    get_s3_lifecycle_configuration,
+    get_s3_lifecycle_configuration, get_s3_bucket_region,
 )
 from storage_intelligence import analyze_storage_page, load_storage_rates
 from savings_simulator import simulate_storage_scenario
@@ -288,6 +288,7 @@ def get_s3_storage_analysis(bucket_name):
         )
         return jsonify({
             "bucket": bucket_name,
+            "region": region,
             "inventory": {
                 "is_truncated": inventory["is_truncated"],
                 "next_continuation_token": inventory["next_continuation_token"],
@@ -396,7 +397,7 @@ def get_inventory_savings_simulation(bucket_name):
             prefix=request.args.get("prefix"),
         )
         rates = load_storage_rates()
-        region = os.getenv("AWS_REGION") or os.getenv("AWS_DEFAULT_REGION")
+        region = get_s3_bucket_region(bucket_name)
         analysis = analyze_storage_page(
             inventory["objects"],
             rates=rates,

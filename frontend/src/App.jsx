@@ -2,8 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import axios from "axios";
 import SavingsSimulator from "./SavingsSimulator";
 
-const API_BASE = (import.meta.env.VITE_API_URL || "https://cloudvault2-api.onrender.com").replace(/\/+$/, "").replace(/\/api$/i, "");
-const API_URL = `${API_BASE}/api`;
+const API_BASE = (import.meta.env.VITE_API_URL || (import.meta.env.DEV ? "" : "https://cloudvault2-api.onrender.com")).replace(/\/+$/, "").replace(/\/api$/i, "");
+const API_URL = API_BASE ? `${API_BASE}/api` : "/api";
 const GIB = 1024 ** 3;
 
 const NAV_ITEMS = [

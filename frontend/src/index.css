@@ -106,11 +106,18 @@ button:disabled{opacity:.55;cursor:not-allowed}
 @media(max-width:600px){.bucket-detail{margin-left:0;margin-right:0;padding:12px}.bucket-summary{grid-template-columns:1fr}.bucket-detail-heading{flex-direction:column}.bucket-inspect{padding:7px 8px}}
 
 
-/* Optimization pricing status: visual distinction without changing typography scale. */
-.candidate-value{min-width:155px}
-.pricing-status{display:flex;align-items:flex-start;gap:8px;text-align:left;padding:9px 10px;border:1px solid #66558f;background:#24203a;border-radius:9px;white-space:normal}
-.pricing-status-icon{display:grid;place-items:center;flex:0 0 18px;width:18px;height:18px;border:1px solid #9b88d2;border-radius:50%;color:#c9b7ff;font-weight:700;line-height:1}
-.pricing-status strong,.pricing-status small{display:block}
-.pricing-status strong{color:#d8ccff}
-.pricing-status small{margin-top:4px;color:#aaa3c5;line-height:1.45}
-@media(max-width:600px){.candidate-value{min-width:0}.pricing-status{max-width:100%}}
+/* Optimization review cards use the existing compact typography scale. */
+.candidate-card{display:grid;gap:11px;border:1px solid var(--line);background:linear-gradient(145deg,#1b1d33,#17192b);border-radius:11px;padding:14px}
+.candidate-card-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.candidate-card-heading>strong{font-size:11px;overflow-wrap:anywhere}
+.candidate-review-tag{flex:0 0 auto;font-size:8px;letter-spacing:.6px;color:#c5b2ff;background:#2b2447;border:1px solid #5c4a8c;border-radius:20px;padding:5px 7px}
+.candidate-card-meta{display:flex;flex-wrap:wrap;gap:7px}
+.candidate-card-meta span{font-size:9px;color:#a5a7c0;background:#22243b;border:1px solid #343653;border-radius:6px;padding:5px 7px}
+.candidate-guidance{border:1px solid #574785;background:linear-gradient(110deg,#292142,#211e38);border-radius:9px;padding:11px}
+.candidate-section-label{display:block;font-size:8px;letter-spacing:.8px;font-weight:700;color:#b9a4ff}
+.candidate-guidance>strong{display:block;font-size:11px;color:#eee9ff;margin-top:6px}
+.candidate-guidance p,.candidate-explanation p,.candidate-caution p{font-size:10px;color:#a9abc4;line-height:1.55;margin:5px 0 0}
+.candidate-explanation,.candidate-caution{padding:0 2px}
+.candidate-caution{border-top:1px solid var(--line);padding:10px 2px 0}
+.candidate-caution .candidate-section-label{color:#e5bd78}
+@media(max-width:600px){.candidate-card-heading{flex-direction:column;gap:7px}}

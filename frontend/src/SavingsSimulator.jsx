@@ -61,7 +61,7 @@ function formatUsd(value) {
   }).format(value);
 }
 
-export default function SavingsSimulator({ demoMode = false, selectedBucket = "", demoObjects = [] }) {
+export default function SavingsSimulator({ demoMode = false, selectedBucket: activeBucket = "", demoObjects = [] }) {
   const [objects, setObjects] = useState(initialObjects);
   const [standardRate, setStandardRate] = useState("");
   const [standardIaRate, setStandardIaRate] = useState("");
@@ -127,7 +127,7 @@ export default function SavingsSimulator({ demoMode = false, selectedBucket = ""
   };
 
   const loadInventoryScenario = async () => {
-    if (!selectedBucket) {
+    if (!(demoMode ? activeBucket : selectedBucket)) {
       setError("Select an S3 bucket first.");
       return;
     }
@@ -151,7 +151,7 @@ export default function SavingsSimulator({ demoMode = false, selectedBucket = ""
           return { id: item.key, key: item.key, sizeGiB: (item.size_bytes / GIB).toString(), currentClass: item.storage_class || "STANDARD", targetClass: eligible ? "STANDARD_IA" : (item.storage_class || "STANDARD") };
         });
         setObjects(sampleObjects);
-        setInventoryContext({ bucket: selectedBucket, inventory: { object_count: demoObjects.length, pages_scanned: 1, total_size_bytes: demoObjects.reduce((sum, item) => sum + (item.size_bytes || 0), 0), scan_complete: true }, review: { warning: "Demo sample only. Last-modified dates identify review candidates; they do not prove infrequent access." }, analysis: { recommendations } });
+        setInventoryContext({ bucket: activeBucket, inventory: { object_count: demoObjects.length, pages_scanned: 1, total_size_bytes: demoObjects.reduce((sum, item) => sum + (item.size_bytes || 0), 0), scan_complete: true }, review: { warning: "Demo sample only. Last-modified dates identify review candidates; they do not prove infrequent access." }, analysis: { recommendations } });
         return;
       }
       const response = await axios.get(

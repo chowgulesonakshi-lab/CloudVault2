@@ -37,7 +37,15 @@
 .scenario-table input,.scenario-table select{min-width:90px}
 .scenario-empty{text-align:center!important;padding:23px!important;color:#9295b2!important;font-size:11px}
 .sim-remove-button{padding:5px 10px;border:1px solid #754052;background:#321e2b;color:#ff9db0;font-size:17px}
-.rate-assumptions{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:15px;align-items:end;padding:18px;margin-top:16px;background:#17192d!important;border:1px solid rgba(164,158,221,.16);border-radius:12px}
+.rate-assumptions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:14px;align-items:stretch;padding:20px;margin-top:16px;background:#17192d!important;border:1px solid rgba(164,158,221,.16);border-radius:12px}
+.rate-assumptions>div{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:20px;row-gap:5px;align-items:center;padding-bottom:15px;border-bottom:1px solid rgba(164,158,221,.14)}
+.rate-assumptions>div h3,.rate-assumptions>div p,.rate-assumptions>div small{grid-column:1;min-width:0}
+.rate-assumptions>div h3{margin:0 0 2px}
+.rate-assumptions>div p{margin:0}
+.rate-assumptions>div small{margin-top:3px}
+.rate-assumptions>div button{grid-column:2;grid-row:1/5;align-self:center;white-space:nowrap;min-height:42px;padding-inline:17px}
+.rate-assumptions label{min-width:0;padding:2px 0}
+.rate-assumptions label span{font-size:11px;color:#bfc0d5;letter-spacing:.15px}
 .rate-assumptions p{margin:6px 0 0;color:#b9bbd2;font-size:12px;line-height:1.6}
 .rate-assumptions label{display:flex;min-width:0;flex-direction:column;gap:7px;color:#d4d3e5;font-size:12px;font-weight:600}
 .simulator-actions{display:flex;align-items:center;justify-content:space-between;gap:15px;margin-top:15px}
@@ -58,7 +66,7 @@
 .inventory-result-summary{display:grid;gap:8px;margin:17px 0;padding:15px;border-radius:10px;background:#1a1c32!important;border:1px solid rgba(164,158,221,.14)}
 .inventory-result-summary .inventory-complete{color:#70dba6}.inventory-result-summary .inventory-partial{color:#efbd68}
 .inventory-result-summary details{margin-top:7px;color:#d9d8ed;font-size:11px}.inventory-result-summary summary{cursor:pointer;font-weight:600}.inventory-result-summary ul{display:grid;gap:8px;padding-left:20px;overflow-wrap:anywhere}
-@media(max-width:850px){.rate-assumptions{grid-template-columns:1fr 1fr}.rate-assumptions>div{grid-column:1/-1}.result-cards{grid-template-columns:1fr}}
-@media(max-width:600px){.simulator-heading,.simulator-subheading,.results-title{flex-direction:column}.rate-assumptions{grid-template-columns:1fr}.rate-assumptions>div{grid-column:auto}.simulator-actions,.result-footnote{align-items:flex-start;flex-direction:column}.inventory-import-controls{align-items:stretch;flex-direction:column}.inventory-import-controls>*{width:100%}}
+@media(max-width:850px){.rate-assumptions{grid-template-columns:repeat(2,minmax(0,1fr))}.result-cards{grid-template-columns:1fr}}
+@media(max-width:600px){.simulator-heading,.simulator-subheading,.results-title{flex-direction:column}.rate-assumptions{grid-template-columns:1fr}.rate-assumptions>div{grid-template-columns:1fr}.rate-assumptions>div h3,.rate-assumptions>div p,.rate-assumptions>div small,.rate-assumptions>div button{grid-column:1;grid-row:auto}.rate-assumptions>div button{justify-self:start;margin-top:8px}.simulator-actions,.result-footnote{align-items:flex-start;flex-direction:column}.inventory-import-controls{align-items:stretch;flex-direction:column}.inventory-import-controls>*{width:100%}}
 
 .rate-assumptions small{display:block;margin-top:7px;color:#a4a6c1;font-size:11px;line-height:1.55}.rate-assumptions .pricing-error{color:#f0bd68}.rate-assumptions .pricing-status{color:#b9bbd2}.rate-assumptions label span{line-height:1.4;overflow-wrap:anywhere}

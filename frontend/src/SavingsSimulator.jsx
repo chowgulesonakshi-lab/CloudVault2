@@ -7,6 +7,11 @@ const GIB = 1024 ** 3;
 const STORAGE_CLASSES = [
   { value: "STANDARD", label: "S3 Standard" },
   { value: "STANDARD_IA", label: "S3 Standard-IA" },
+  { value: "ONEZONE_IA", label: "S3 One Zone-IA" },
+  { value: "INTELLIGENT_TIERING", label: "S3 Intelligent-Tiering" },
+  { value: "GLACIER_IR", label: "S3 Glacier Instant Retrieval" },
+  { value: "GLACIER", label: "S3 Glacier Flexible Retrieval" },
+  { value: "DEEP_ARCHIVE", label: "S3 Glacier Deep Archive" },
 ];
 
 const initialObjects = [];
@@ -175,7 +180,7 @@ export default function SavingsSimulator({ demoMode = false, selectedBucket: act
           setRatesByClass(Object.fromEntries(Object.entries(pricing.data.rates || {}).map(([key, value]) => [key, String(value)])));
           setPricingInfo(pricing.data);
         } catch (pricingError) {
-          setPricingInfo({ error: pricingError.response?.data?.error || "Live AWS pricing could not be loaded." });
+          setPricingInfo({ error: pricingError.response?.data?.error || "The pricing service could not be reached. Check the backend connection; manual rates can still be entered." });
         } finally {
           setPricingLoading(false);
         }
@@ -419,7 +424,7 @@ export default function SavingsSimulator({ demoMode = false, selectedBucket: act
              <div className="rate-assumptions">
           <div>
             <h3>Pricing assumptions</h3>
-            <p>{pricingLoading ? "Fetching current AWS rates…" : pricingInfo?.error || (pricingInfo ? `Rates loaded for ${pricingInfo.location} · ${pricingInfo.currency}/GB-month` : "Current AWS regional rates will load when inventory is loaded.")}</p>
+            <p>{pricingLoading ? "Fetching current AWS rates…" : pricingInfo?.error || (pricingInfo ? `AWS rates loaded for ${pricingInfo.location} · ${pricingInfo.currency}/GiB-month` : "Current AWS regional rates will load when inventory is loaded.")}</p>
             {pricingInfo?.source && <small>{pricingInfo.source} · Published {pricingInfo.published_at || "date unavailable"} · refreshed daily</small>}
             {pricingInfo?.pricing_note && <small>{pricingInfo.pricing_note}</small>}
           </div>
@@ -431,7 +436,7 @@ export default function SavingsSimulator({ demoMode = false, selectedBucket: act
                 min="0"
                 step="any"
                 value={ratesByClass[storageClass] ?? ""}
-                placeholder={pricingLoading ? "Loading…" : "AWS rate unavailable"}
+                placeholder={pricingLoading ? "Loading AWS rate…" : "Enter USD per GiB-month"}
                 onChange={(event) => {
                   setRatesByClass((current) => ({ ...current, [storageClass]: event.target.value }));
                   setResult(null);

@@ -106,18 +106,22 @@ button:disabled{opacity:.55;cursor:not-allowed}
 @media(max-width:600px){.bucket-detail{margin-left:0;margin-right:0;padding:12px}.bucket-summary{grid-template-columns:1fr}.bucket-detail-heading{flex-direction:column}.bucket-inspect{padding:7px 8px}}
 
 
-/* Optimization review cards use the existing compact typography scale. */
-.candidate-card{display:grid;gap:11px;border:1px solid var(--line);background:linear-gradient(145deg,#1b1d33,#17192b);border-radius:11px;padding:14px}
+/* Optimization review cards: readable type and compact, foldable explanations. */
+.candidate-card{display:grid;gap:12px;border:1px solid var(--line);background:linear-gradient(145deg,#1b1d33,#17192b);border-radius:11px;padding:16px}
 .candidate-card-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
-.candidate-card-heading>strong{font-size:11px;overflow-wrap:anywhere}
-.candidate-review-tag{flex:0 0 auto;font-size:8px;letter-spacing:.6px;color:#c5b2ff;background:#2b2447;border:1px solid #5c4a8c;border-radius:20px;padding:5px 7px}
+.candidate-card-heading>strong{font-size:14px;line-height:1.45;overflow-wrap:anywhere}
+.candidate-review-tag{flex:0 0 auto;font-size:9px;letter-spacing:.5px;color:#c5b2ff;background:#2b2447;border:1px solid #5c4a8c;border-radius:20px;padding:5px 8px}
 .candidate-card-meta{display:flex;flex-wrap:wrap;gap:7px}
-.candidate-card-meta span{font-size:9px;color:#a5a7c0;background:#22243b;border:1px solid #343653;border-radius:6px;padding:5px 7px}
-.candidate-guidance{border:1px solid #574785;background:linear-gradient(110deg,#292142,#211e38);border-radius:9px;padding:11px}
-.candidate-section-label{display:block;font-size:8px;letter-spacing:.8px;font-weight:700;color:#b9a4ff}
-.candidate-guidance>strong{display:block;font-size:11px;color:#eee9ff;margin-top:6px}
-.candidate-guidance p,.candidate-explanation p,.candidate-caution p{font-size:10px;color:#a9abc4;line-height:1.55;margin:5px 0 0}
-.candidate-explanation,.candidate-caution{padding:0 2px}
-.candidate-caution{border-top:1px solid var(--line);padding:10px 2px 0}
-.candidate-caution .candidate-section-label{color:#e5bd78}
-@media(max-width:600px){.candidate-card-heading{flex-direction:column;gap:7px}}
+.candidate-card-meta span{font-size:11px;line-height:1.4;color:#c0c2d5;background:#22243b;border:1px solid #343653;border-radius:6px;padding:6px 8px}
+.candidate-guidance{border:1px solid #574785;background:linear-gradient(110deg,#292142,#211e38);border-radius:9px;padding:13px}
+.candidate-section-label{display:block;font-size:10px;letter-spacing:.6px;font-weight:700;color:#b9a4ff}
+.candidate-guidance>strong{display:block;font-size:14px;line-height:1.45;color:#eee9ff;margin-top:6px}
+.candidate-guidance p{font-size:13px;color:#c2bfd5;line-height:1.6;margin:6px 0 0}
+.candidate-disclosure{border:1px solid #343653;border-radius:8px;background:#1b1d31;padding:0 12px}
+.candidate-disclosure summary{cursor:pointer;list-style:none;position:relative;padding:12px 26px 12px 0;color:#e1e2ee;font-size:13px;font-weight:600;line-height:1.45}
+.candidate-disclosure summary::-webkit-details-marker{display:none}
+.candidate-disclosure summary::after{content:"+";position:absolute;right:2px;top:50%;transform:translateY(-50%);font-size:19px;font-weight:400;color:#b9a4ff}
+.candidate-disclosure[open] summary::after{content:"−"}
+.candidate-disclosure p{font-size:13px;color:#c0c2d5;line-height:1.65;margin:0;padding:0 0 13px}
+.candidate-disclosure-caution summary::after{color:#e5bd78}
+@media(max-width:600px){.candidate-card-heading{flex-direction:column;gap:7px}.candidate-card{padding:13px}.candidate-card-heading>strong{font-size:13px}.candidate-guidance>strong{font-size:13px}.candidate-guidance p,.candidate-disclosure p,.candidate-disclosure summary{font-size:12px}}

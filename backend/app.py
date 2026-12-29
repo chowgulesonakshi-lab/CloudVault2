@@ -8,9 +8,9 @@ from flask_sqlalchemy import SQLAlchemy
 from dotenv import load_dotenv
 from botocore.exceptions import BotoCoreError, ClientError, NoCredentialsError
 
-from aws_storage import list_s3_buckets, list_s3_objects, scan_s3_bucket_objects
+from aws_storage import (\n    list_s3_buckets, list_s3_objects, scan_s3_bucket_objects,\n    get_s3_lifecycle_configuration,\n)
 from storage_intelligence import analyze_storage_page, load_storage_rates
-from savings_simulator import simulate_storage_scenario
+from savings_simulator import simulate_storage_scenario\nfrom lifecycle_intelligence import analyze_lifecycle_configuration
 
 load_dotenv()
 
@@ -363,6 +363,33 @@ def get_inventory_savings_simulation(bucket_name):
     except BotoCoreError:
         return jsonify({"error": "Unable to communicate with AWS"}), 502
     except (ValueError, TypeError, RuntimeError, json.JSONDecodeError) as error:
+        return jsonify({"error": str(error)}), 400
+
+
+
+# Read-only S3 lifecycle policy inspection and recommendations.
+@app.route("/api/aws/s3/buckets/<bucket_name>/lifecycle-analysis", methods=["GET"])
+def get_s3_lifecycle_analysis(bucket_name):
+    """Inspect existing lifecycle rules and return advisory recommendations."""
+    try:
+        configuration = get_s3_lifecycle_configuration(bucket_name)
+        analysis = analyze_lifecycle_configuration(configuration)
+        return jsonify({
+            "bucket": bucket_name,
+            "analysis": analysis,
+        })
+    except NoCredentialsError:
+        return jsonify({"error": "AWS credentials are not configured"}), 503
+    except ClientError as error:
+        error_code = error.response.get("Error", {}).get("Code", "Unknown")
+        if error_code in {"AccessDenied", "AccessDeniedException", "AllAccessDisabled"}:
+            return jsonify({"error": "AWS identity is not allowed to read this bucket's lifecycle configuration"}), 403
+        if error_code in {"NoSuchBucket", "NotFound"}:
+            return jsonify({"error": "S3 bucket was not found"}), 404
+        return jsonify({"error": "AWS could not retrieve the S3 lifecycle configuration"}), 502
+    except BotoCoreError:
+        return jsonify({"error": "Unable to communicate with AWS"}), 502
+    except (ValueError, TypeError) as error:
         return jsonify({"error": str(error)}), 400
 
 

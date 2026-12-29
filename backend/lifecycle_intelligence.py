@@ -87,7 +87,7 @@ def analyze_lifecycle_configuration(configuration):
         rule_id = rule.get("ID") or f"rule-{index + 1}"
         status = rule.get("Status", "Unknown")
         actions = _rule_actions(rule)
-        scope = _filter_scope(rule.get("Filter"))
+        scope = _filter_scope(rule.get("Filter") or ({"Prefix": rule["Prefix"]} if "Prefix" in rule else None))
 
         if status == "Enabled":
             enabled_count += 1

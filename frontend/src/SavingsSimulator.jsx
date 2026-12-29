@@ -218,27 +218,25 @@ export default function SavingsSimulator({ demoMode = false, selectedBucket = ""
           </button>
           {(demoMode ? Boolean(selectedBucket) : buckets.length > 0) && (
             <>
-              {!demoMode && <label>
-<label>
-                <span>S3 bucket</span>
-                <select value={selectedBucket} onChange={(event) => {
-                    setSelectedBucket(event.target.value);
-                    setResult(null);
-                    setInventoryContext(null);
-                  }}>
-                  {buckets.map((bucket) => (
-                    <option key={bucket.name} value={bucket.name}>{bucket.name}</option>
-                  ))}
-              </label>}
-
+              {!demoMode && (
+                <label>
+                  <span>S3 bucket</span>
+                  <select value={selectedBucket} onChange={(event) => { setSelectedBucket(event.target.value); setResult(null); setInventoryContext(null); }}>
+                    {buckets.map((bucket) => <option key={bucket.name} value={bucket.name}>{bucket.name}</option>)}
+                  </select>
+                </label>
+              )}
+              {!demoMode && (
               <label>
                 <span>Prefix (optional)</span>
                 <input value={prefix} onChange={(event) => setPrefix(event.target.value)} placeholder="logs/ or archive/" />
               </label>
               <label>
                 <span>Maximum objects (1–10,000)</span>
-                <input type="number" min="1" max="10000" value={maxObjects} onChange={(event) => setMaxObjects(event.target.value)} />
+                <input type="number" min="1" max="10000" value={maxObjects} onChange={(event) => setMaxObjects(event.target.valu              {!demoMode && (
+e)} />
               </label>
+              )}
               <button
                 type="button"
                 className="primary-button"
@@ -247,6 +245,7 @@ export default function SavingsSimulator({ demoMode = false, selectedBucket = ""
               >
                 {bucketLoading ? "Scanning..." : "Scan and simulate →"}
               </button>
+              )}
             </>
           )}
         </div>

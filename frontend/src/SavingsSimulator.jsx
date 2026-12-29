@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import axios from "axios";
 import "./SavingsSimulator.css";
 
@@ -75,6 +75,21 @@ export default function SavingsSimulator({ demoMode = false, selectedBucket: act
   const [inventoryContext, setInventoryContext] = useState(null);
   const [prefix, setPrefix] = useState("");
   const [maxObjects, setMaxObjects] = useState("5000");
+  useEffect(() => {
+    if (!demoMode || !activeBucket || !demoObjects.length) return;
+    const loaded = demoObjects.map((item) => {
+      const age = item.last_modified ? Math.floor((Date.now() - new Date(item.last_modified).getTime()) / 86400000) : 0;
+      const review = (item.storage_class || "STANDARD") === "STANDARD" && item.size_bytes >= 131072 && age >= 90;
+      return { id: item.key, key: item.key, sizeGiB: String(item.size_bytes / GIB), currentClass: item.storage_class || "STANDARD", targetClass: review ? "STANDARD_IA" : (item.storage_class || "STANDARD") };
+    });
+    setObjects(loaded);
+    setInventoryContext({ bucket: activeBucket, region: "ap-south-1", inventory: { object_count: loaded.length, pages_scanned: 1, total_size_bytes: loaded.reduce((n, item) => n + Number(item.sizeGiB) * GIB, 0), scan_complete: true }, review: { warning: "Demo sample only. Last-modified dates do not prove infrequent access." }, analysis: { recommendations: [] } });
+    setPricingLoading(true);
+    axios.get(API_URL + "/pricing/s3", { params: { region: "ap-south-1", classes: [...new Set(loaded.flatMap((item) => [item.currentClass, item.targetClass]))].join(",") }, timeout: 20000 })
+      .then((response) => { setRatesByClass((current) => ({ ...current, ...Object.fromEntries(Object.entries(response.data.rates || {}).map(([key, value]) => [key, String(value)])) })); setPricingInfo(response.data); })
+      .catch((err) => setPricingInfo({ error: err.response?.data?.error || "Pricing service unavailable. Check the backend connection; manual rates can still be entered." }))
+      .finally(() => setPricingLoading(false));
+  }, [demoMode, activeBucket, demoObjects]);
 
   const updateObject = (id, field, value) => {
     setObjects((current) =>

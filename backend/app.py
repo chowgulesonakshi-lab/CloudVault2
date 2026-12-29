@@ -6,7 +6,7 @@ from flask_cors import CORS
 from werkzeug.utils import secure_filename
 from flask_sqlalchemy import SQLAlchemy
 from dotenv import load_dotenv
-from botocore.exceptions import BotoCoreError, ClientError, NoCredentialsError
+from botocore.exceptions import (BotoCoreError, ClientError, NoCredentialsError, PartialCredentialsError)
 
 from aws_storage import (
     list_s3_buckets, list_s3_objects, scan_s3_bucket_objects,
@@ -109,17 +109,17 @@ def get_s3_buckets():
     try:
         buckets = list_s3_buckets()
         return jsonify({"buckets": buckets, "count": len(buckets)})
-    except NoCredentialsError:
-        return jsonify({
-            "error": "AWS credentials are not configured"
-        }), 503
+    except (NoCredentialsError, PartialCredentialsError):
+        return jsonify({"error": "AWS credentials are missing or incomplete. Run 'aws configure' or set AWS_PROFILE, then restart the backend."}), 503
     except ClientError as error:
         error_code = error.response.get("Error", {}).get("Code", "Unknown")
         if error_code in {"AccessDenied", "AccessDeniedException", "AllAccessDisabled"}:
-            return jsonify({"error": "AWS identity is not allowed to list S3 buckets"}), 403
-        return jsonify({"error": "AWS could not complete the S3 bucket request"}), 502
+            return jsonify({"error": "AWS credentials were found, but this identity cannot list buckets. Grant s3:ListAllMyBuckets and the required bucket-level permissions."}), 403
+        if error_code in {"InvalidAccessKeyId", "SignatureDoesNotMatch", "ExpiredToken", "InvalidToken"}:
+            return jsonify({"error": f"AWS rejected the configured credentials ({error_code}). Check the active profile and renew temporary credentials if applicable."}), 401
+        return jsonify({"error": f"AWS could not complete the S3 bucket request ({error_code})"}), 502
     except BotoCoreError:
-        return jsonify({"error": "Unable to communicate with AWS"}), 502
+        return jsonify({"error": "Could not reach AWS. Check internet connectivity and the configured AWS region."}), 502
 
 
 

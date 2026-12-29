@@ -345,8 +345,8 @@ export default function SavingsSimulator({ demoMode = false, selectedBucket: act
       <form onSubmit={runSimulation}>
         <div className="simulator-subheading">
           <div>
-            <h3>Custom scenario</h3>
-            <p>Add object details to model a hypothetical storage-class transition.</p>
+            <h3>{inventoryContext ? "Loaded scenario inventory" : "Custom scenario"}</h3>
+            <p>{inventoryContext ? "These objects are loaded from the selected inventory. Adjust proposed classes or add an object to compare a what-if arrangement." : "Add object details to model a hypothetical storage-class transition."}</p>
           </div>
           <button type="button" className="sim-secondary-button" onClick={addObject}>+ Add object</button>
         </div>

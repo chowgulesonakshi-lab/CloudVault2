@@ -37,9 +37,9 @@
 .scenario-table input,.scenario-table select{min-width:90px}
 .scenario-empty{text-align:center!important;padding:23px!important;color:#9295b2!important;font-size:11px}
 .sim-remove-button{padding:5px 10px;border:1px solid #754052;background:#321e2b;color:#ff9db0;font-size:17px}
-.rate-assumptions{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:15px;align-items:end;padding:18px;margin-top:16px;background:#17192d!important;border:1px solid rgba(164,158,221,.16);border-radius:12px}
-.rate-assumptions p{margin:6px 0 0;color:#9699b8;font-size:10px;line-height:1.55}
-.rate-assumptions label{display:flex;flex-direction:column;gap:7px;color:#c8c7dc;font-size:10px;font-weight:600}
+.rate-assumptions{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:15px;align-items:end;padding:18px;margin-top:16px;background:#17192d!important;border:1px solid rgba(164,158,221,.16);border-radius:12px}
+.rate-assumptions p{margin:6px 0 0;color:#b9bbd2;font-size:12px;line-height:1.6}
+.rate-assumptions label{display:flex;min-width:0;flex-direction:column;gap:7px;color:#d4d3e5;font-size:12px;font-weight:600}
 .simulator-actions{display:flex;align-items:center;justify-content:space-between;gap:15px;margin-top:15px}
 .simulator-error,.simulator-warning{color:#f0bd68;font-size:11px;line-height:1.5}
 .simulation-results{border-top:1px solid rgba(164,158,221,.16);margin-top:24px;padding-top:20px;background:transparent!important}
@@ -60,3 +60,5 @@
 .inventory-result-summary details{margin-top:7px;color:#d9d8ed;font-size:11px}.inventory-result-summary summary{cursor:pointer;font-weight:600}.inventory-result-summary ul{display:grid;gap:8px;padding-left:20px;overflow-wrap:anywhere}
 @media(max-width:850px){.rate-assumptions{grid-template-columns:1fr 1fr}.rate-assumptions>div{grid-column:1/-1}.result-cards{grid-template-columns:1fr}}
 @media(max-width:600px){.simulator-heading,.simulator-subheading,.results-title{flex-direction:column}.rate-assumptions{grid-template-columns:1fr}.rate-assumptions>div{grid-column:auto}.simulator-actions,.result-footnote{align-items:flex-start;flex-direction:column}.inventory-import-controls{align-items:stretch;flex-direction:column}.inventory-import-controls>*{width:100%}}
+
+.rate-assumptions small{display:block;margin-top:7px;color:#a4a6c1;font-size:11px;line-height:1.55}.rate-assumptions .pricing-error{color:#f0bd68}.rate-assumptions .pricing-status{color:#b9bbd2}.rate-assumptions label span{line-height:1.4;overflow-wrap:anywhere}

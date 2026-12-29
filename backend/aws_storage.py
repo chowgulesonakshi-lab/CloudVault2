@@ -142,3 +142,10 @@ def get_s3_lifecycle_configuration(bucket_name, client=None):
         if code == "NoSuchLifecycleConfiguration":
             return {"Rules": []}
         raise
+
+
+def get_s3_bucket_region(bucket_name, client=None):
+    """Return the bucket's actual AWS region (S3 null location means us-east-1)."""
+    s3 = client or create_s3_client()
+    response = s3.get_bucket_location(Bucket=bucket_name)
+    return response.get("LocationConstraint") or "us-east-1"

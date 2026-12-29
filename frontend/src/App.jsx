@@ -39,7 +39,7 @@ const formatBytes = (bytes) => {
 };
 
 const formatUsd = (value) => value === null || value === undefined
-  ? "Unavailable"
+  ? "Not calculated"
   : new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 }).format(value);
 
 const buildDemoScan = (bucketName) => {
@@ -454,7 +454,8 @@ function App() {
       <div className="panel-heading"><div><p className="eyebrow">MANUAL REVIEW ONLY</p><h2>Storage optimization</h2><p>Review object-level candidates from the selected bucket's bounded inventory scan.</p></div><button className="button button-primary" onClick={runStorageScan} disabled={!selectedBucket || loadingScan}>{loadingScan ? "Analyzing…" : demoMode ? "Analyze demo inventory" : "Run inventory scan"}</button></div>
       {!analysis ? <div className="empty-state"><span className="empty-symbol">✧</span><h3>No optimization analysis yet</h3><p>Run an inventory scan to identify review candidates.</p></div> : <>
         <div className="mini-metrics"><div><span>Review candidates</span><strong>{analysis.recommendation_count}</strong></div><div><span>Candidate storage</span><strong>{formatBytes(optimization.candidate_size_bytes)}</strong></div><div><span>Estimated monthly savings</span><strong>{formatUsd(optimization.estimated_monthly_savings_usd)}</strong></div></div>
-        <div className="candidate-list">{analysis.recommendations.map((item) => <article className="candidate-row" key={item.key}><div><strong>{item.key}</strong><p>{item.reason}</p><small>{item.age_days} days since last modification · {formatBytes(item.size_bytes)}</small></div><div className="candidate-value"><strong>{formatUsd(item.estimated_monthly_savings_usd)}</strong><small>potential / month</small></div></article>)}</div>
+        {optimization.estimated_monthly_savings_usd == null && <div className="pricing-note"><strong>Why is savings not calculated?</strong><p>CloudVault needs the bucket region and current S3 storage rates for the relevant storage classes. Until those rates are configured, it will not guess a savings amount.</p></div>}
+        <div className="candidate-list">{analysis.recommendations.map((item) => <article className="candidate-row" key={item.key}><div><strong>{item.key}</strong><p>{item.reason}</p><small>{item.age_days} days since last modification · {formatBytes(item.size_bytes)}</small></div><div className="candidate-value"><strong>{formatUsd(item.estimated_monthly_savings_usd)}</strong><small>{item.estimated_monthly_savings_usd == null ? "Regional S3 rates not configured" : "estimated / month"}</small></div></article>)}</div>
         <p className="disclaimer">{demoMode ? "Demo results are calculated from the same simulated objects shown in Bucket Analysis. Savings are unavailable until region-specific S3 storage rates are configured. Last-modified age is not access history; confirm retrieval patterns and other charges before acting." : "These are review candidates, not automated recommendations to change storage class. Last-modified age does not reveal access frequency. Retrieval, minimum-duration and other charges are excluded."}</p>
       </>}
     </section>

@@ -63,8 +63,7 @@ function formatUsd(value) {
 
 export default function SavingsSimulator({ demoMode = false, selectedBucket: activeBucket = "", demoObjects = [] }) {
   const [objects, setObjects] = useState(initialObjects);
-  const [standardRate, setStandardRate] = useState("");
-  const [standardIaRate, setStandardIaRate] = useState("");
+  const [ratesByClass, setRatesByClass] = useState({});
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -190,17 +189,16 @@ export default function SavingsSimulator({ demoMode = false, selectedBucket: act
       setError("Object sizes must be valid non-negative GiB values.");
       return;
     }
-    if (
-      (standardRate !== "" && (!Number.isFinite(Number(standardRate)) || Number(standardRate) < 0)) ||
-      (standardIaRate !== "" && (!Number.isFinite(Number(standardIaRate)) || Number(standardIaRate) < 0))
-    ) {
+    if (Object.values(ratesByClass).some((value) => value !== "" && (!Number.isFinite(Number(value)) || Number(value) < 0))) {
       setError("Storage rates must be non-negative numbers.");
       return;
     }
 
-    const rates = {};
-    if (standardRate !== "") rates.STANDARD = Number(standardRate);
-    if (standardIaRate !== "") rates.STANDARD_IA = Number(standardIaRate);
+    const rates = Object.fromEntries(
+      Object.entries(ratesByClass)
+        .filter(([, value]) => value !== "")
+        .map(([storageClass, value]) => [storageClass, Number(value)])
+    );
 
     const inventory = objects.map((item) => ({
       key: item.key.trim(),
@@ -374,36 +372,30 @@ export default function SavingsSimulator({ demoMode = false, selectedBucket: act
           </table>
         </div>
 
-        <div className="rate-assumptions">
+             <div className="rate-assumptions">
           <div>
             <h3>Pricing assumptions</h3>
-            <p>Enter current regional USD per GiB-month rates. These are not fetched live.</p>
+            <p>Enter the current regional USD per GiB-month rate for each storage class in this scenario. Rates are not fetched live.</p>
           </div>
-          <label>
-            <span>Standard · USD/GiB-month</span>
-            <input
-              type="number"
-              min="0"
-              step="any"
-              value={standardRate}
-              placeholder="e.g. 0.023"
-              onChange={(event) => { setStandardRate(event.target.value); setResult(null); }}
-            />
-          </label>
-          <label>
-            <span>Standard-IA · USD/GiB-month</span>
-            <input
-              type="number"
-              min="0"
-              step="any"
-              value={standardIaRate}
-              placeholder="e.g. 0.0125"
-              onChange={(event) => { setStandardIaRate(event.target.value); setResult(null); }}
-            />
-          </label>
+          {Array.from(new Set(objects.flatMap((item) => [item.currentClass, item.targetClass]).filter(Boolean))).sort().map((storageClass) => (
+            <label key={storageClass}>
+              <span>{storageClass.replaceAll("_", " ")} · USD/GiB-month</span>
+              <input
+                type="number"
+                min="0"
+                step="any"
+                value={ratesByClass[storageClass] ?? ""}
+                placeholder="Enter regional rate"
+                onChange={(event) => {
+                  setRatesByClass((current) => ({ ...current, [storageClass]: event.target.value }));
+                  setResult(null);
+                }}
+              />
+            </label>
+          ))}
         </div>
 
-        <div className="simulator-actions">
+   <div className="simulator-actions">
           {error && <p className="simulator-error" role="alert">{error}</p>}
           <button className="primary-button" type="submit" disabled={loading}>
             {loading ? "Calculating..." : "Calculate scenario →"}

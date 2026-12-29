@@ -11,6 +11,46 @@ const STORAGE_CLASSES = [
 
 const initialObjects = [];
 
+function simulateLocally(objects, transitions, rates) {
+  const current = { storage_classes: {} };
+  const projected = { storage_classes: {} };
+  const missingCurrent = new Set();
+  const missingProjected = new Set();
+  let currentCost = 0;
+  let projectedCost = 0;
+  let totalBytes = 0;
+  const changes = [];
+  for (const item of objects) {
+    const size = Math.round(Number(item.sizeGiB) * GIB);
+    const from = item.currentClass;
+    const to = transitions[item.key] || from;
+    totalBytes += size;
+    for (const [summary, storageClass] of [[current, from], [projected, to]]) {
+      const entry = summary.storage_classes[storageClass] || (summary.storage_classes[storageClass] = { object_count: 0, size_bytes: 0, estimated_monthly_storage_cost_usd: null });
+      entry.object_count += 1;
+      entry.size_bytes += size;
+    }
+    if (rates[from] === undefined) missingCurrent.add(from); else currentCost += size / GIB * rates[from];
+    if (rates[to] === undefined) missingProjected.add(to); else projectedCost += size / GIB * rates[to];
+    if (from !== to) changes.push({ key: item.key, size_bytes: size, from_storage_class: from, to_storage_class: to });
+  }
+  for (const summary of [current, projected]) {
+    for (const [storageClass, entry] of Object.entries(summary.storage_classes)) {
+      if (rates[storageClass] !== undefined) entry.estimated_monthly_storage_cost_usd = Number((entry.size_bytes / GIB * rates[storageClass]).toFixed(6));
+    }
+  }
+  const complete = missingCurrent.size === 0 && missingProjected.size === 0;
+  const before = missingCurrent.size ? null : Number(currentCost.toFixed(6));
+  const after = missingProjected.size ? null : Number(projectedCost.toFixed(6));
+  const net = complete ? Number((currentCost - projectedCost).toFixed(6)) : null;
+  return {
+    object_count: objects.length, total_size_bytes: totalBytes,
+    current: { ...current, estimated_monthly_storage_cost_usd: before },
+    projected: { ...projected, estimated_monthly_storage_cost_usd: after },
+    comparison: { estimated_monthly_net_savings_usd: net, estimated_annual_net_savings_usd: net === null ? null : Number((net * 12).toFixed(6)), estimated_savings_percent: net === null || before === 0 ? null : Number((net / before * 100).toFixed(4)), status: complete ? "complete" : "missing_storage_class_rates", changed_object_count: changes.length },
+    changes, assumptions: ["Demo calculation uses only the displayed sample inventory.", "Rates are entered by you and are not fetched from AWS.", "Only storage-capacity charges are estimated; retrieval, requests, transfer, minimum-duration charges, minimum billable sizes, replication and taxes are excluded."]
+  };
+}
 function formatUsd(value) {
   if (value === null || value === undefined) return "Unavailable";
   return new Intl.NumberFormat("en-US", {
@@ -175,12 +215,16 @@ export default function SavingsSimulator({ demoMode = false, selectedBucket = ""
 
     try {
       setLoading(true);
-      const response = await axios.post(`${API_URL}/savings/simulate`, {
-        objects: inventory,
-        transitions,
-        ...(Object.keys(rates).length > 0 ? { rates } : {}),
-      });
-      setResult(response.data.simulation);
+      if (demoMode) {
+        setResult(simulateLocally(objects, transitions, rates));
+      } else {
+        const response = await axios.post(`${API_URL}/savings/simulate`, {
+          objects: inventory,
+          transitions,
+          ...(Object.keys(rates).length > 0 ? { rates } : {}),
+        });
+        setResult(response.data.simulation);
+      }
     } catch (requestError) {
       setError(requestError.response?.data?.error || "Simulation failed. Check that the API is online.");
     } finally {

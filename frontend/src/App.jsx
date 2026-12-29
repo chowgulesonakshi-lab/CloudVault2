@@ -66,7 +66,11 @@ function App() {
   const [loadingScan, setLoadingScan] = useState(false);
   const [loadingLifecycle, setLoadingLifecycle] = useState(false);
   const [error, setError] = useState("");
-  const [demoMode, setDemoMode] = useState(false);\n  const [expandedBucket, setExpandedBucket] = useState("");\n  const [bucketObjects, setBucketObjects] = useState([]);\n  const [loadingObjects, setLoadingObjects] = useState(false);\n  const [objectsTruncated, setObjectsTruncated] = useState(false);
+  const [demoMode, setDemoMode] = useState(false);
+  const [expandedBucket, setExpandedBucket] = useState("");
+  const [bucketObjects, setBucketObjects] = useState([]);
+  const [loadingObjects, setLoadingObjects] = useState(false);
+  const [objectsTruncated, setObjectsTruncated] = useState(false);
 
   const selectedBucketData = useMemo(
     () => buckets.find((bucket) => bucket.name === selectedBucket),

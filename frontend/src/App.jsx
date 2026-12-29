@@ -42,6 +42,83 @@ const formatUsd = (value) => value === null || value === undefined
   ? "Unavailable"
   : new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 }).format(value);
 
+const buildDemoScan = (bucketName) => {
+  const objects = DEMO_OBJECTS[bucketName] || [];
+  const now = Date.now();
+  const storageClasses = {};
+  const recommendations = [];
+  let totalSizeBytes = 0;
+  let candidateSizeBytes = 0;
+
+  for (const item of objects) {
+    const storageClass = (item.storage_class || "STANDARD").toUpperCase();
+    if (!storageClasses[storageClass]) {
+      storageClasses[storageClass] = { object_count: 0, size_bytes: 0 };
+    }
+    storageClasses[storageClass].object_count += 1;
+    storageClasses[storageClass].size_bytes += item.size_bytes || 0;
+    totalSizeBytes += item.size_bytes || 0;
+
+    const ageDays = item.last_modified
+      ? Math.floor((now - new Date(item.last_modified).getTime()) / 86400000)
+      : 0;
+    if (
+      storageClass !== "STANDARD" ||
+      (item.size_bytes || 0) < 128 * 1024 ||
+      ageDays < 90
+    ) continue;
+
+    recommendations.push({
+      key: item.key,
+      size_bytes: item.size_bytes,
+      age_days: ageDays,
+      current_storage_class: "STANDARD",
+      suggested_review: "STANDARD_IA",
+      reason: `Object has not been modified for at least 90 days and is larger than 128 KiB. Review access patterns before considering a transition.`,
+      estimated_monthly_savings_usd: null,
+      savings_status: "missing_storage_class_rates",
+      caveat: "Last-modified age is not access history. Confirm retrieval frequency, minimum storage duration and request costs before changing storage class."
+    });
+    candidateSizeBytes += item.size_bytes || 0;
+  }
+
+  return {
+    bucket: bucketName,
+    inventory: {
+      object_count: objects.length,
+      total_size_bytes: totalSizeBytes,
+      pages_scanned: 1,
+      scan_complete: true,
+      limit_reached: false
+    },
+    analysis: {
+      scope: "demo_inventory",
+      object_count: objects.length,
+      total_size_bytes: totalSizeBytes,
+      storage_classes: storageClasses,
+      recommendation_count: recommendations.length,
+      recommendations,
+      optimization_summary: {
+        candidate_count: recommendations.length,
+        candidate_size_bytes: candidateSizeBytes,
+        candidates_with_savings_estimates: 0,
+        candidates_without_savings_estimates: recommendations.length,
+        estimated_monthly_savings_usd: null,
+        estimated_annual_savings_usd: null,
+        savings_estimate_status: "missing_candidate_rates",
+        target_storage_class: "STANDARD_IA",
+        execution_mode: "manual_review_only"
+      },
+      assumptions: [
+        "Demo analysis uses only the simulated objects displayed in Bucket Analysis.",
+        "Last-modified age is a review signal, not proof of infrequent access.",
+        "Savings are unavailable because regional S3 storage rates have not been configured.",
+        "No AWS objects or storage classes are modified."
+      ]
+    }
+  };
+};
+
 function MetricCard({ icon, label, value, detail, tone = "violet" }) {
   return (
     <article className="metric-card">
@@ -138,6 +215,10 @@ function App() {
     setScan(null);
     setLifecycle(null);
     try {
+      if (demoMode) {
+        setScan(buildDemoScan(selectedBucket));
+        return;
+      }
       const response = await axios.get(
         `${API_URL}/aws/s3/buckets/${encodeURIComponent(selectedBucket)}/full-storage-analysis`,
         { params: { max_objects: 5000, candidate_age_days: 90 } }
@@ -149,7 +230,7 @@ function App() {
     } finally {
       setLoadingScan(false);
     }
-  }, [selectedBucket]);
+  }, [selectedBucket, demoMode]);
 
   const loadLifecycle = useCallback(async () => {
     if (!selectedBucket) return;
@@ -186,11 +267,7 @@ function App() {
     setDemoMode(true); setError(""); setApiState("demo");
     const demoBuckets = [{ name: "campus-archive-demo", created_at: "2025-02-14T10:00:00Z" }, { name: "application-assets-demo", created_at: "2025-06-03T08:30:00Z" }];
     setBuckets(demoBuckets); setSelectedBucket(demoBuckets[0].name);
-    setScan({ bucket: "campus-archive-demo", inventory: { object_count: 1248, total_size_bytes: 8796093022208, pages_scanned: 3, scan_complete: true }, analysis: { recommendation_count: 3, optimization_summary: { candidate_count: 3, candidate_size_bytes: 3221225472000, estimated_monthly_savings_usd: 31.42 }, storage_classes: { STANDARD: { object_count: 730, size_bytes: 5368709120000 }, STANDARD_IA: { object_count: 318, size_bytes: 2684354560000 }, GLACIER: { object_count: 200, size_bytes: 744000000000 } }, recommendations: [
-      { key: "exports/2024/annual-report.zip", reason: "Older object; review access history before considering a lower-cost class.", age_days: 286, size_bytes: 1073741824000, estimated_monthly_savings_usd: 10.48 },
-      { key: "media/event-recordings.tar", reason: "Large object with an old last-modified date; validate retrieval needs.", age_days: 214, size_bytes: 1610612736000, estimated_monthly_savings_usd: 15.72 },
-      { key: "backups/legacy-snapshot.bin", reason: "Potential archival candidate; confirm retention and restore requirements.", age_days: 401, size_bytes: 536870912000, estimated_monthly_savings_usd: 5.22 }
-    ] } });
+    setScan(buildDemoScan(demoBuckets[0].name));
     setLifecycle({ bucket: "campus-archive-demo", analysis: { rule_count: 2, enabled_rule_count: 1, disabled_rule_count: 1, recommendation_count: 2, recommendations: [
       { rule_id: "archive-after-90-days", code: "disabled_rule", severity: "warning", message: "A lifecycle rule is currently disabled.", suggestion: "Review whether the rule is still required and whether its status is intentional." },
       { rule_id: "old-uploads", code: "transition_without_expiration", severity: "info", message: "A transition is configured without an expiration action.", suggestion: "Confirm whether long-term retention is intentional and document the retention requirement." }
@@ -371,7 +448,7 @@ function App() {
 
   const renderOptimization = () => (
     <section className="panel">
-      <div className="panel-heading"><div><p className="eyebrow">MANUAL REVIEW ONLY</p><h2>Storage optimization</h2><p>Review object-level candidates from the selected bucket's bounded inventory scan.</p></div><button className="button button-primary" onClick={runStorageScan} disabled={!selectedBucket || loadingScan}>{loadingScan ? "Scanning…" : "Run inventory scan"}</button></div>
+      <div className="panel-heading"><div><p className="eyebrow">MANUAL REVIEW ONLY</p><h2>Storage optimization</h2><p>Review object-level candidates from the selected bucket's bounded inventory scan.</p></div><button className="button button-primary" onClick={runStorageScan} disabled={!selectedBucket || loadingScan}>{loadingScan ? "Analyzing…" : demoMode ? "Analyze demo inventory" : "Run inventory scan"}</button></div>
       {!analysis ? <div className="empty-state"><span className="empty-symbol">✧</span><h3>No optimization analysis yet</h3><p>Run an inventory scan to identify review candidates.</p></div> : <>
         <div className="mini-metrics"><div><span>Review candidates</span><strong>{analysis.recommendation_count}</strong></div><div><span>Candidate storage</span><strong>{formatBytes(optimization.candidate_size_bytes)}</strong></div><div><span>Estimated monthly savings</span><strong>{formatUsd(optimization.estimated_monthly_savings_usd)}</strong></div></div>
         <div className="candidate-list">{analysis.recommendations.map((item) => <article className="candidate-row" key={item.key}><div><strong>{item.key}</strong><p>{item.reason}</p><small>{item.age_days} days since last modification · {formatBytes(item.size_bytes)}</small></div><div className="candidate-value"><strong>{formatUsd(item.estimated_monthly_savings_usd)}</strong><small>potential / month</small></div></article>)}</div>

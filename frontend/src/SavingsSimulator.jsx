@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import axios from "axios";
 import "./SavingsSimulator.css";
 
-const API_URL = (import.meta.env.VITE_API_URL || "https://cloudvault2-api.onrender.com").replace(/\/$/, "") + "/api";
+const API_BASE = (import.meta.env.VITE_API_URL || "https://cloudvault2-api.onrender.com").replace(/\/+$/, "").replace(/\/api$/i, "");
+const API_URL = `${API_BASE}/api`;
 const GIB = 1024 ** 3;
 const STORAGE_CLASSES = [
   { value: "STANDARD", label: "S3 Standard" },
@@ -92,7 +93,7 @@ export default function SavingsSimulator({ demoMode = false, selectedBucket: act
     setPricingLoading(true);
     axios.get(API_URL + "/pricing/s3", { params: { region: "ap-south-1", classes: [...new Set(loaded.flatMap((item) => [item.currentClass, item.targetClass]))].join(",") }, timeout: 20000 })
       .then((response) => { setRatesByClass((current) => ({ ...current, ...Object.fromEntries(Object.entries(response.data.rates || {}).map(([key, value]) => [key, String(value)])) })); setPricingInfo(response.data); })
-      .catch((err) => setPricingInfo({ error: err.response?.data?.error || "Pricing service unavailable. Check the backend connection; manual rates can still be entered." }))
+      .catch((err) => setPricingInfo({ error: err.response?.data?.error || `Pricing request failed (${err.code || "network error"}): ${err.message}. API: ${API_URL}/pricing/s3. Check VITE_API_URL and backend availability; manual rates can still be entered.` }))
       .finally(() => setPricingLoading(false));
   }, [demoMode, activeBucket, demoObjects]);
 
@@ -180,7 +181,7 @@ export default function SavingsSimulator({ demoMode = false, selectedBucket: act
           setRatesByClass(Object.fromEntries(Object.entries(pricing.data.rates || {}).map(([key, value]) => [key, String(value)])));
           setPricingInfo(pricing.data);
         } catch (pricingError) {
-          setPricingInfo({ error: pricingError.response?.data?.error || "The pricing service could not be reached. Check the backend connection; manual rates can still be entered." });
+          setPricingInfo({ error: pricingError.response?.data?.error || `Pricing request failed (${pricingError.code || "network error"}): ${pricingError.message}. API: ${API_URL}/pricing/s3. Check VITE_API_URL and backend availability; manual rates can still be entered.` });
         } finally {
           setPricingLoading(false);
         }

@@ -2,7 +2,7 @@ import { useState } from "react";
 import axios from "axios";
 import "./SavingsSimulator.css";
 
-const API_URL = "http://localhost:5000/api";
+const API_URL = (import.meta.env.VITE_API_URL || "http://localhost:5000").replace(/\/$/, "") + "/api";
 const GIB = 1024 ** 3;
 const STORAGE_CLASSES = [
   { value: "STANDARD", label: "S3 Standard" },
@@ -21,7 +21,7 @@ function formatUsd(value) {
   }).format(value);
 }
 
-export default function SavingsSimulator() {
+export default function SavingsSimulator({ demoMode = false, selectedBucket = "", demoObjects = [] }) {
   const [objects, setObjects] = useState(initialObjects);
   const [standardRate, setStandardRate] = useState("");
   const [standardIaRate, setStandardIaRate] = useState("");
@@ -102,15 +102,21 @@ export default function SavingsSimulator() {
     setInventoryContext(null);
     setBucketLoading(true);
     try {
+      if (demoMode) {
+        const recommendations = [];
+        const sampleObjects = demoObjects.map((item) => {
+          const ageDays = item.last_modified ? Math.floor((Date.now() - new Date(item.last_modified).getTime()) / 86400000) : 0;
+          const eligible = (item.storage_class || "STANDARD") === "STANDARD" && item.size_bytes >= 128 * 1024 && ageDays >= 90;
+          if (eligible) recommendations.push({ key: item.key, current_storage_class: item.storage_class || "STANDARD", suggested_review: "STANDARD_IA", age_days: ageDays });
+          return { id: item.key, key: item.key, sizeGiB: (item.size_bytes / GIB).toString(), currentClass: item.storage_class || "STANDARD", targetClass: eligible ? "STANDARD_IA" : (item.storage_class || "STANDARD") };
+        });
+        setObjects(sampleObjects);
+        setInventoryContext({ bucket: selectedBucket, inventory: { object_count: demoObjects.length, pages_scanned: 1, total_size_bytes: demoObjects.reduce((sum, item) => sum + (item.size_bytes || 0), 0), scan_complete: true }, review: { warning: "Demo sample only. Last-modified dates identify review candidates; they do not prove infrequent access." }, analysis: { recommendations } });
+        return;
+      }
       const response = await axios.get(
         `${API_URL}/aws/s3/buckets/${encodeURIComponent(selectedBucket)}/savings-simulation`,
-        {
-          params: {
-            max_objects: limit,
-            candidate_age_days: 90,
-            ...(prefix.trim() ? { prefix: prefix.trim() } : {}),
-          },
-        }
+        { params: { max_objects: limit, candidate_age_days: 90, ...(prefix.trim() ? { prefix: prefix.trim() } : {}) } }
       );
       setInventoryContext(response.data);
       setResult(response.data.simulation);
@@ -190,16 +196,16 @@ export default function SavingsSimulator() {
         <div>
           <p className="section-label">COST PLANNING</p>
           <h2>S3 savings simulator</h2>
-          <p>Compare hypothetical storage-class changes using your inventory or a custom scenario. No changes are made to AWS.</p>
+          <p>Compare the storage cost of your current inventory with a proposed arrangement. No changes are made to AWS.</p>
         </div>
         <span className="simulation-tag">SIMULATION ONLY</span>
       </div>
 
       <div className="inventory-import">
         <div>
-          <p className="section-label">USE YOUR AWS INVENTORY</p>
-          <h3>Start with a real S3 bucket</h3>
-          <p>Load object metadata, apply the existing review rules, and estimate the impact. This scan is read-only.</p>
+          <p className="section-label">{demoMode ? "USE THE DEMO INVENTORY" : "USE YOUR AWS INVENTORY"}</p>
+          <h3>{demoMode ? "Start with the selected demo bucket" : "Start with an S3 bucket"}</h3>
+          <p>{demoMode ? "Load the same sample objects used in Bucket Analysis and Optimization." : "Load object metadata, apply the existing review rules, and estimate the impact. This scan is read-only."}</p>
         </div>
         <div className="inventory-import-controls">
           <button

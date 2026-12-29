@@ -211,14 +211,15 @@ export default function SavingsSimulator({ demoMode = false, selectedBucket = ""
           <button
             type="button"
             className="sim-secondary-button"
-            onClick={discoverBuckets}
+            onClick={demoMode ? loadInventoryScenario : discoverBuckets}
             disabled={bucketLoading}
           >
-            {bucketLoading && buckets.length === 0 ? "Loading buckets..." : "Load S3 buckets"}
+            {bucketLoading ? "Loading..." : demoMode ? "Load demo inventory" : "Load S3 buckets"}
           </button>
-          {buckets.length > 0 && (
+          {(demoMode ? Boolean(selectedBucket) : buckets.length > 0) && (
             <>
-              <label>
+              {!demoMode && <label>
+<label>
                 <span>S3 bucket</span>
                 <select value={selectedBucket} onChange={(event) => {
                     setSelectedBucket(event.target.value);
@@ -228,8 +229,8 @@ export default function SavingsSimulator({ demoMode = false, selectedBucket = ""
                   {buckets.map((bucket) => (
                     <option key={bucket.name} value={bucket.name}>{bucket.name}</option>
                   ))}
-                </select>
-              </label>
+              </label>}
+
               <label>
                 <span>Prefix (optional)</span>
                 <input value={prefix} onChange={(event) => setPrefix(event.target.value)} placeholder="logs/ or archive/" />

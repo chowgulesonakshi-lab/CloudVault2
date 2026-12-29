@@ -38,6 +38,40 @@ const formatBytes = (bytes) => {
   return `${(bytes / (1024 ** index)).toFixed(2)} ${units[index]}`;
 };
 
+const getObjectSuggestion = (item) => {
+  const key = (item.key || "").toLowerCase();
+  const extension = key.includes(".") ? key.split(".").pop() : "";
+
+  if (["zip", "tar", "gz", "7z", "rar"].includes(extension)) {
+    return {
+      title: "Review this file as a long-term archive",
+      detail: "Check whether it is still downloaded regularly. If it is mainly kept for reference, compare an archive storage option and make sure the restore time is acceptable."
+    };
+  }
+  if (["mp4", "mov", "mkv", "avi", "mp3", "wav"].includes(extension)) {
+    return {
+      title: "Check how often this recording is replayed",
+      detail: "Review playback and download history. If it is rarely replayed, compare a colder storage option, but confirm that the time needed to restore it will work."
+    };
+  }
+  if (["pdf", "doc", "docx", "txt", "rtf"].includes(extension)) {
+    return {
+      title: "Confirm whether this document is still in regular use",
+      detail: "Check whether people or applications still open it. If it is referenced often, keep it readily available; consider Standard-IA only when access records show infrequent reads."
+    };
+  }
+  if (["csv", "json", "parquet", "avro", "orc"].includes(extension)) {
+    return {
+      title: "Check whether reports or jobs still read this data",
+      detail: "Review query, download or job history before changing its storage. If reads are rare, compare a lower-cost option against the time and cost of retrieving it."
+    };
+  }
+  return {
+    title: "Check this object's actual access pattern",
+    detail: "Its size and last-modified date make it worth reviewing, but neither tells us how often it is opened. Use access logs before choosing a different storage class."
+  };
+};
+
 const buildDemoScan = (bucketName) => {
   const objects = DEMO_OBJECTS[bucketName] || [];
   const now = Date.now();
@@ -454,8 +488,8 @@ function App() {
           <div className="candidate-card-meta"><span>{item.current_storage_class || "STANDARD"}</span><span>{formatBytes(item.size_bytes)}</span><span>{item.age_days} days since last modification</span></div>
           <div className="candidate-guidance">
             <span className="candidate-section-label">SUGGESTED ACTION</span>
-            <strong>Evaluate {item.suggested_review || "a lower-cost storage class"}</strong>
-            <p>Consider this only if access history confirms the object is rarely needed. Compare retrieval and restore requirements before making a change.</p>
+            <strong>{getObjectSuggestion(item).title}</strong>
+            <p>{getObjectSuggestion(item).detail}</p>
           </div>
           <details className="candidate-disclosure">
             <summary>Why we're suggesting this</summary>

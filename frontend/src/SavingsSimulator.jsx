@@ -54,7 +54,7 @@ function simulateLocally(objects, transitions, rates) {
     current: { ...current, estimated_monthly_storage_cost_usd: before },
     projected: { ...projected, estimated_monthly_storage_cost_usd: after },
     comparison: { estimated_monthly_net_savings_usd: net, estimated_annual_net_savings_usd: net === null ? null : Number((net * 12).toFixed(6)), estimated_savings_percent: net === null || before === 0 ? null : Number((net / before * 100).toFixed(4)), status: complete ? "complete" : "missing_storage_class_rates", changed_object_count: changes.length },
-    changes, assumptions: ["Demo calculation uses only the displayed sample inventory.", "Rates are entered by you and are not fetched from AWS.", "Only storage-capacity charges are estimated; retrieval, requests, transfer, minimum-duration charges, minimum billable sizes, replication and taxes are excluded."]
+    changes, assumptions: ["Demo calculation uses only the displayed sample inventory.", "AWS-published regional storage rates are used when available; manually edited rates override fetched values.", "Only storage-capacity charges are estimated; retrieval, requests, transfer, minimum-duration charges, minimum billable sizes, replication and taxes are excluded."]
   };
 }
 function formatUsd(value) {
@@ -96,6 +96,35 @@ export default function SavingsSimulator({ demoMode = false, selectedBucket: act
       .catch((err) => setPricingInfo({ error: err.response?.data?.error || `Pricing request failed (${err.code || "network error"}): ${err.message}. API: ${API_URL}/pricing/s3. Check VITE_API_URL and backend availability; manual rates can still be entered.` }))
       .finally(() => setPricingLoading(false));
   }, [demoMode, activeBucket, demoObjects]);
+
+  const refreshPricing = async () => {
+    const region = inventoryContext?.region || (demoMode ? "ap-south-1" : "");
+    const classes = [...new Set(objects.flatMap((item) => [item.currentClass, item.targetClass]).filter(Boolean))];
+    if (!region || classes.length === 0) {
+      setPricingInfo({ error: "Load an inventory or add scenario objects before refreshing regional AWS pricing." });
+      return;
+    }
+    setPricingLoading(true);
+    try {
+      const response = await axios.get(`${API_URL}/pricing/s3`, {
+        params: { region, classes: classes.join(","), refresh: "true" },
+        timeout: 30000,
+      });
+      const fetchedRates = Object.fromEntries(
+        Object.entries(response.data.rates || {}).map(([key, value]) => [key, String(value)])
+      );
+      setRatesByClass((current) => ({ ...current, ...fetchedRates }));
+      setPricingInfo(response.data);
+      setResult(null);
+    } catch (err) {
+      setPricingInfo((current) => ({
+        ...(current || {}),
+        error: err.response?.data?.error || `Could not refresh AWS pricing (${err.code || "network error"}): ${err.message}`,
+      }));
+    } finally {
+      setPricingLoading(false);
+    }
+  };
 
   const updateObject = (id, field, value) => {
     setObjects((current) =>
@@ -425,9 +454,12 @@ export default function SavingsSimulator({ demoMode = false, selectedBucket: act
              <div className="rate-assumptions">
           <div>
             <h3>Pricing assumptions</h3>
-            <p>{pricingLoading ? "Fetching current AWS rates…" : pricingInfo?.error || (pricingInfo ? `AWS rates loaded for ${pricingInfo.location} · ${pricingInfo.currency}/GiB-month` : "Current AWS regional rates will load when inventory is loaded.")}</p>
-            {pricingInfo?.source && <small>{pricingInfo.source} · Published {pricingInfo.published_at || "date unavailable"} · refreshed daily</small>}
+            <p>{pricingLoading ? "Fetching current AWS rates…" : pricingInfo?.error || (pricingInfo ? `AWS rates for ${pricingInfo.location} · ${pricingInfo.currency}/GiB-month` : "Current AWS regional rates will load when inventory is loaded.")}</p>
+            {pricingInfo?.source && <small>{pricingInfo.source} · AWS price list published {pricingInfo.published_at || "date unavailable"} · fetched {pricingInfo.fetched_at || "time unavailable"} · {pricingInfo.cache_status === "cached" ? "24-hour cache" : "freshly fetched"}</small>}
             {pricingInfo?.pricing_note && <small>{pricingInfo.pricing_note}</small>}
+            <button type="button" className="sim-secondary-button" onClick={refreshPricing} disabled={pricingLoading || objects.length === 0}>
+              {pricingLoading ? "Refreshing AWS rates…" : "Refresh AWS pricing"}
+            </button>
           </div>
           {Array.from(new Set(objects.flatMap((item) => [item.currentClass, item.targetClass]).filter(Boolean))).sort().map((storageClass) => (
             <label key={storageClass}>

@@ -13,6 +13,23 @@ const NAV_ITEMS = [
   { id: "lifecycle", label: "Lifecycle intelligence", icon: "◷" },
 ];
 
+const DEMO_OBJECTS = {
+  "campus-archive-demo": [
+    { key: "exports/2024/annual-report.zip", size_bytes: 1073741824, last_modified: "2026-03-18T09:20:00Z", storage_class: "STANDARD" },
+    { key: "media/event-recordings.tar", size_bytes: 1610612736, last_modified: "2026-05-29T14:10:00Z", storage_class: "STANDARD" },
+    { key: "backups/legacy-snapshot.bin", size_bytes: 536870912, last_modified: "2025-11-23T07:45:00Z", storage_class: "GLACIER" },
+    { key: "reports/semester-results.csv", size_bytes: 5242880, last_modified: "2026-12-12T11:30:00Z", storage_class: "STANDARD" },
+    { key: "images/campus-map.png", size_bytes: 8388608, last_modified: "2026-10-02T16:05:00Z", storage_class: "STANDARD_IA" },
+    { key: "documents/policy-handbook.pdf", size_bytes: 2097152, last_modified: "2026-09-14T10:00:00Z", storage_class: "STANDARD" },
+  ],
+  "application-assets-demo": [
+    { key: "web/hero-banner.webp", size_bytes: 3145728, last_modified: "2026-12-20T08:00:00Z", storage_class: "STANDARD" },
+    { key: "web/product-catalog.json", size_bytes: 786432, last_modified: "2026-12-19T13:25:00Z", storage_class: "STANDARD" },
+    { key: "media/tutorial-video.mp4", size_bytes: 734003200, last_modified: "2026-08-11T12:15:00Z", storage_class: "STANDARD_IA" },
+    { key: "logs/2026/09/access.log.gz", size_bytes: 12582912, last_modified: "2026-09-30T23:59:00Z", storage_class: "GLACIER" },
+  ],
+};
+
 const formatBytes = (bytes) => {
   if (bytes === null || bytes === undefined) return "—";
   if (bytes === 0) return "0 B";
@@ -49,12 +66,43 @@ function App() {
   const [loadingScan, setLoadingScan] = useState(false);
   const [loadingLifecycle, setLoadingLifecycle] = useState(false);
   const [error, setError] = useState("");
-  const [demoMode, setDemoMode] = useState(false);
+  const [demoMode, setDemoMode] = useState(false);\n  const [expandedBucket, setExpandedBucket] = useState("");\n  const [bucketObjects, setBucketObjects] = useState([]);\n  const [loadingObjects, setLoadingObjects] = useState(false);\n  const [objectsTruncated, setObjectsTruncated] = useState(false);
 
   const selectedBucketData = useMemo(
     () => buckets.find((bucket) => bucket.name === selectedBucket),
     [buckets, selectedBucket]
   );
+
+  const inspectBucket = useCallback(async (bucketName) => {
+    if (expandedBucket === bucketName) {
+      setExpandedBucket("");
+      return;
+    }
+    setSelectedBucket(bucketName);
+    setExpandedBucket(bucketName);
+    setBucketObjects([]);
+    setObjectsTruncated(false);
+    setLoadingObjects(true);
+    setError("");
+    try {
+      if (demoMode) {
+        setBucketObjects(DEMO_OBJECTS[bucketName] || []);
+        setObjectsTruncated(false);
+        return;
+      }
+      const response = await axios.get(
+        `${API_URL}/aws/s3/buckets/${encodeURIComponent(bucketName)}/objects`,
+        { params: { max_keys: 100 } }
+      );
+      setBucketObjects(response.data.objects || []);
+      setObjectsTruncated(Boolean(response.data.is_truncated));
+    } catch (requestError) {
+      setError(requestError.response?.data?.error || "Could not load this bucket's object metadata.");
+      setExpandedBucket("");
+    } finally {
+      setLoadingObjects(false);
+    }
+  }, [demoMode, expandedBucket]);
 
   const loadBuckets = useCallback(async () => {
     setLoadingBuckets(true);
@@ -186,25 +234,84 @@ function App() {
     </section>
   );
 
-  const renderBucketTable = () => (
-    <section className="panel">
-      <div className="panel-heading">
-        <div><p className="eyebrow">AWS ACCOUNT</p><h2>Your S3 buckets</h2><p>Choose a bucket to inspect its object inventory.</p></div>
-        <button className="button button-quiet" onClick={loadBuckets} disabled={loadingBuckets}>{loadingBuckets ? "Refreshing…" : "↻ Refresh"}</button>
-      </div>
-      {buckets.length === 0 ? (
-        <div className="empty-state"><span className="empty-symbol">▤</span><h3>No buckets available</h3><p>Connect an AWS identity with permission to list S3 buckets.</p></div>
-      ) : (
-        <div className="bucket-list">
-          {buckets.map((bucket) => (
-            <button key={bucket.name} className={`bucket-row ${selectedBucket === bucket.name ? "selected" : ""}`} onClick={() => setSelectedBucket(bucket.name)}>
-              <span className="bucket-glyph">▤</span><span className="bucket-name"><strong>{bucket.name}</strong><small>Created {bucket.created_at ? new Date(bucket.created_at).toLocaleDateString() : "date unavailable"}</small></span><span className="bucket-select">{selectedBucket === bucket.name ? "Selected" : "Inspect →"}</span>
-            </button>
-          ))}
+  const renderBucketTable = () => {
+    const visibleClassSummary = bucketObjects.reduce((summary, item) => {
+      const storageClass = item.storage_class || "STANDARD";
+      summary[storageClass] = (summary[storageClass] || 0) + 1;
+      return summary;
+    }, {});
+    const visibleBytes = bucketObjects.reduce((total, item) => total + (item.size_bytes || 0), 0);
+
+    return (
+      <section className="panel">
+        <div className="panel-heading">
+          <div><p className="eyebrow">AWS ACCOUNT</p><h2>Your S3 buckets</h2><p>Select Inspect to open a bucket's object metadata. Object contents are never downloaded.</p></div>
+          {!demoMode && <button className="button button-quiet" onClick={loadBuckets} disabled={loadingBuckets}>{loadingBuckets ? "Refreshing…" : "↻ Refresh"}</button>}
         </div>
-      )}
-    </section>
-  );
+        {buckets.length === 0 ? (
+          <div className="empty-state"><span className="empty-symbol">▤</span><h3>No buckets available</h3><p>Connect an AWS identity with permission to list S3 buckets.</p></div>
+        ) : (
+          <div className="bucket-list">
+            {buckets.map((bucket) => (
+              <div className={`bucket-entry ${expandedBucket === bucket.name ? "expanded" : ""}`} key={bucket.name}>
+                <div className={`bucket-row ${selectedBucket === bucket.name ? "selected" : ""}`}>
+                  <span className="bucket-glyph">▤</span>
+                  <span className="bucket-name"><strong>{bucket.name}</strong><small>Created {bucket.created_at ? new Date(bucket.created_at).toLocaleDateString() : "date unavailable"}</small></span>
+                  <button className="bucket-inspect" onClick={() => inspectBucket(bucket.name)} aria-expanded={expandedBucket === bucket.name}>
+                    {expandedBucket === bucket.name ? "Close details ↑" : "Inspect →"}
+                  </button>
+                </div>
+                {expandedBucket === bucket.name && (
+                  <div className="bucket-detail">
+                    <div className="bucket-detail-heading">
+                      <div><span className="eyebrow">BUCKET CONTENTS</span><h3>{bucket.name}</h3><p>{demoMode ? "Simulated example objects" : "Object metadata returned by AWS S3"}</p></div>
+                      <span className="scope-pill">{loadingObjects ? "Loading…" : `${bucketObjects.length} object(s) shown`}</span>
+                    </div>
+                    {loadingObjects ? (
+                      <div className="bucket-loading">Loading object metadata…</div>
+                    ) : (
+                      <>
+                        <div className="bucket-summary">
+                          <div><span>Objects shown</span><strong>{bucketObjects.length}</strong></div>
+                          <div><span>Visible storage</span><strong>{formatBytes(visibleBytes)}</strong></div>
+                          <div><span>Storage classes</span><strong>{Object.keys(visibleClassSummary).length}</strong></div>
+                        </div>
+                        {bucketObjects.length === 0 ? (
+                          <div className="bucket-loading">No objects were returned for this bucket.</div>
+                        ) : (
+                          <>
+                            <div className="bucket-class-chips">
+                              {Object.entries(visibleClassSummary).map(([name, count]) => <span key={name}>{name.replaceAll("_", " ")} <b>{count}</b></span>)}
+                            </div>
+                            <div className="object-table-wrap">
+                              <table className="object-table">
+                                <thead><tr><th>Object key</th><th>Size</th><th>Storage class</th><th>Last modified</th></tr></thead>
+                                <tbody>
+                                  {bucketObjects.map((item) => (
+                                    <tr key={item.key}>
+                                      <td title={item.key}>{item.key}</td>
+                                      <td>{formatBytes(item.size_bytes)}</td>
+                                      <td><span className="object-class">{(item.storage_class || "STANDARD").replaceAll("_", " ")}</span></td>
+                                      <td>{item.last_modified ? new Date(item.last_modified).toLocaleString() : "—"}</td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                            <p className="bucket-detail-note">{objectsTruncated ? "Showing the first 100 objects. This bucket has more objects; pagination will be added as a separate improvement." : "This view uses object metadata only. File contents are not opened or downloaded."}</p>
+                          </>
+                        )}
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+    );
+  };
 
   const renderOverview = () => (
     <>

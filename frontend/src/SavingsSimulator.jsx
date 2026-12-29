@@ -64,6 +64,8 @@ function formatUsd(value) {
 export default function SavingsSimulator({ demoMode = false, selectedBucket: activeBucket = "", demoObjects = [] }) {
   const [objects, setObjects] = useState(initialObjects);
   const [ratesByClass, setRatesByClass] = useState({});
+  const [pricingInfo, setPricingInfo] = useState(null);
+  const [pricingLoading, setPricingLoading] = useState(false);
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -150,7 +152,18 @@ export default function SavingsSimulator({ demoMode = false, selectedBucket: act
           return { id: item.key, key: item.key, sizeGiB: (item.size_bytes / GIB).toString(), currentClass: item.storage_class || "STANDARD", targetClass: eligible ? "STANDARD_IA" : (item.storage_class || "STANDARD") };
         });
         setObjects(sampleObjects);
-        setInventoryContext({ bucket: activeBucket, inventory: { object_count: demoObjects.length, pages_scanned: 1, total_size_bytes: demoObjects.reduce((sum, item) => sum + (item.size_bytes || 0), 0), scan_complete: true }, review: { warning: "Demo sample only. Last-modified dates identify review candidates; they do not prove infrequent access." }, analysis: { recommendations } });
+        setInventoryContext({ bucket: activeBucket, region: "ap-south-1", inventory: { object_count: demoObjects.length, pages_scanned: 1, total_size_bytes: demoObjects.reduce((sum, item) => sum + (item.size_bytes || 0), 0), scan_complete: true }, review: { warning: "Demo sample only. Last-modified dates identify review candidates; they do not prove infrequent access." }, analysis: { recommendations } });
+        setPricingLoading(true);
+        try {
+          const classes = [...new Set(sampleObjects.flatMap((item) => [item.currentClass, item.targetClass]))];
+          const pricing = await axios.get(`${API_URL}/pricing/s3`, { params: { region: "ap-south-1", classes: classes.join(",") } });
+          setRatesByClass(Object.fromEntries(Object.entries(pricing.data.rates || {}).map(([key, value]) => [key, String(value)])));
+          setPricingInfo(pricing.data);
+        } catch (pricingError) {
+          setPricingInfo({ error: pricingError.response?.data?.error || "Live AWS pricing could not be loaded." });
+        } finally {
+          setPricingLoading(false);
+        }
         return;
       }
       const response = await axios.get(
@@ -159,6 +172,22 @@ export default function SavingsSimulator({ demoMode = false, selectedBucket: act
       );
       setInventoryContext(response.data);
       setResult(response.data.simulation);
+      setPricingLoading(true);
+      try {
+        const classes = [...new Set((response.data.simulation?.current?.storage_classes ? Object.keys(response.data.simulation.current.storage_classes) : []))];
+        const region = response.data.region || response.data.simulation?.region;
+        if (region && classes.length) {
+          const pricing = await axios.get(`${API_URL}/pricing/s3`, { params: { region, classes: classes.join(",") } });
+          setRatesByClass(Object.fromEntries(Object.entries(pricing.data.rates || {}).map(([key, value]) => [key, String(value)])));
+          setPricingInfo(pricing.data);
+        } else {
+          setPricingInfo({ error: "The bucket region was not returned by the inventory scan, so regional prices could not be selected safely." });
+        }
+      } catch (pricingError) {
+        setPricingInfo({ error: pricingError.response?.data?.error || "Live AWS pricing could not be loaded." });
+      } finally {
+        setPricingLoading(false);
+      }
     } catch (requestError) {
       setError(requestError.response?.data?.error || "Unable to analyze this S3 inventory.");
     } finally {
@@ -375,7 +404,9 @@ export default function SavingsSimulator({ demoMode = false, selectedBucket: act
              <div className="rate-assumptions">
           <div>
             <h3>Pricing assumptions</h3>
-            <p>Enter the current regional USD per GiB-month rate for each storage class in this scenario. Rates are not fetched live.</p>
+            <p>{pricingLoading ? "Fetching current AWS rates…" : pricingInfo?.error || (pricingInfo ? `Rates loaded for ${pricingInfo.location} · ${pricingInfo.currency}/GB-month` : "Current AWS regional rates will load when inventory is loaded.")}</p>
+            {pricingInfo?.source && <small>{pricingInfo.source} · Published {pricingInfo.published_at || "date unavailable"} · refreshed daily</small>}
+            {pricingInfo?.pricing_note && <small>{pricingInfo.pricing_note}</small>}
           </div>
           {Array.from(new Set(objects.flatMap((item) => [item.currentClass, item.targetClass]).filter(Boolean))).sort().map((storageClass) => (
             <label key={storageClass}>
@@ -385,7 +416,7 @@ export default function SavingsSimulator({ demoMode = false, selectedBucket: act
                 min="0"
                 step="any"
                 value={ratesByClass[storageClass] ?? ""}
-                placeholder="Enter regional rate"
+                placeholder={pricingLoading ? "Loading…" : "AWS rate unavailable"}
                 onChange={(event) => {
                   setRatesByClass((current) => ({ ...current, [storageClass]: event.target.value }));
                   setResult(null);

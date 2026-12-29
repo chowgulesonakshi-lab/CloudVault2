@@ -208,43 +208,35 @@ export default function SavingsSimulator({ demoMode = false, selectedBucket = ""
           <p>{demoMode ? "Load the same sample objects used in Bucket Analysis and Optimization." : "Load object metadata, apply the existing review rules, and estimate the impact. This scan is read-only."}</p>
         </div>
         <div className="inventory-import-controls">
-          <button
-            type="button"
-            className="sim-secondary-button"
-            onClick={demoMode ? loadInventoryScenario : discoverBuckets}
-            disabled={bucketLoading}
-          >
-            {bucketLoading ? "Loading..." : demoMode ? "Load demo inventory" : "Load S3 buckets"}
-          </button>
-          {(demoMode ? Boolean(selectedBucket) : buckets.length > 0) && (
+          {demoMode ? (
+            <button type="button" className="primary-button" onClick={loadInventoryScenario} disabled={bucketLoading}>
+              {bucketLoading ? "Loading..." : "Load demo inventory →"}
+            </button>
+          ) : (
             <>
-              {!demoMode && (
-                <label>
-                  <span>S3 bucket</span>
-                  <select value={selectedBucket} onChange={(event) => { setSelectedBucket(event.target.value); setResult(null); setInventoryContext(null); }}>
-                    {buckets.map((bucket) => <option key={bucket.name} value={bucket.name}>{bucket.name}</option>)}
-                  </select>
-                </label>
-              )}
-              {!demoMode && (
-              <label>
-                <span>Prefix (optional)</span>
-                <input value={prefix} onChange={(event) => setPrefix(event.target.value)} placeholder="logs/ or archive/" />
-              </label>
-              <label>
-                <span>Maximum objects (1–10,000)</span>
-                <input type="number" min="1" max="10000" value={maxObjects} onChange={(event) => setMaxObjects(event.target.valu              {!demoMode && (
-e)} />
-              </label>
-              )}
-              <button
-                type="button"
-                className="primary-button"
-                onClick={loadInventoryScenario}
-                disabled={bucketLoading}
-              >
-                {bucketLoading ? "Scanning..." : "Scan and simulate →"}
+              <button type="button" className="sim-secondary-button" onClick={discoverBuckets} disabled={bucketLoading}>
+                {bucketLoading && buckets.length === 0 ? "Loading buckets..." : "Load S3 buckets"}
               </button>
+              {buckets.length > 0 && (
+                <>
+                  <label>
+                    <span>S3 bucket</span>
+                    <select value={selectedBucket} onChange={(event) => { setSelectedBucket(event.target.value); setResult(null); setInventoryContext(null); }}>
+                      {buckets.map((bucket) => <option key={bucket.name} value={bucket.name}>{bucket.name}</option>)}
+                    </select>
+                  </label>
+                  <label>
+                    <span>Prefix (optional)</span>
+                    <input value={prefix} onChange={(event) => setPrefix(event.target.value)} placeholder="logs/ or archive/" />
+                  </label>
+                  <label>
+                    <span>Maximum objects (1–10,000)</span>
+                    <input type="number" min="1" max="10000" value={maxObjects} onChange={(event) => setMaxObjects(event.target.value)} />
+                  </label>
+                  <button type="button" className="primary-button" onClick={loadInventoryScenario} disabled={bucketLoading}>
+                    {bucketLoading ? "Scanning..." : "Scan and simulate →"}
+                  </button>
+                </>
               )}
             </>
           )}

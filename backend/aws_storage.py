@@ -6,6 +6,7 @@ Do not put access keys in source code or commit them to the repository.
 import os
 
 import boto3
+from botocore.exceptions import ClientError
 
 
 def create_s3_client():
@@ -135,10 +136,9 @@ def get_s3_lifecycle_configuration(bucket_name, client=None):
     s3 = client or create_s3_client()
     try:
         return s3.get_bucket_lifecycle_configuration(Bucket=bucket_name)
-    except Exception as error:
+    except ClientError as error:
         # A bucket without lifecycle rules is a valid, analyzable state.
-        response = getattr(error, "response", {})
-        code = response.get("Error", {}).get("Code")
+        code = error.response.get("Error", {}).get("Code")
         if code == "NoSuchLifecycleConfiguration":
             return {"Rules": []}
         raise

@@ -253,7 +253,10 @@ function App() {
   }, [loadBuckets]);
 
   useEffect(() => {
-    if (demoMode) return;
+    if (demoMode) {
+      if (selectedBucket) setScan(buildDemoScan(selectedBucket));
+      return;
+    }
     setScan(null);
     setLifecycle(null);
   }, [selectedBucket, demoMode]);

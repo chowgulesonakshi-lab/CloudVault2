@@ -31,6 +31,24 @@ const DEMO_OBJECTS = {
   ],
 };
 
+const buildDemoLifecycle = (bucketName) => {
+  if (bucketName === "campus-archive-demo") {
+    return { bucket: bucketName, analysis: {
+      rule_count: 2, enabled_rule_count: 1, disabled_rule_count: 1, recommendation_count: 2,
+      recommendations: [
+        { rule_id: "archive-after-90-days", code: "disabled_rule", severity: "warning", message: "A lifecycle rule is currently disabled.", suggestion: "Review whether the rule is still required and whether its status is intentional." },
+        { rule_id: "old-uploads", code: "transition_without_expiration", severity: "info", message: "A transition is configured without an expiration action.", suggestion: "Confirm whether long-term retention is intentional and document the retention requirement." }
+      ]
+    } };
+  }
+  return { bucket: bucketName, analysis: {
+    rule_count: 0, enabled_rule_count: 0, disabled_rule_count: 0, recommendation_count: 1,
+    recommendations: [
+      { rule_id: null, code: "no_lifecycle_configuration", severity: "warning", message: "This demo bucket has no lifecycle rules configured.", suggestion: "Review data retention, recovery needs and storage costs before designing lifecycle policies." }
+    ]
+  } };
+};
+
 const formatBytes = (bytes) => {
   if (bytes === null || bytes === undefined) return "—";
   if (bytes === 0) return "0 B";
@@ -264,6 +282,10 @@ function App() {
 
   const loadLifecycle = useCallback(async () => {
     if (!selectedBucket) return;
+    if (demoMode) {
+      setLifecycle(buildDemoLifecycle(selectedBucket));
+      return;
+    }
     setLoadingLifecycle(true);
     setError("");
     try {
@@ -276,7 +298,7 @@ function App() {
     } finally {
       setLoadingLifecycle(false);
     }
-  }, [selectedBucket]);
+  }, [selectedBucket, demoMode]);
 
   useEffect(() => {
     loadBuckets();
@@ -284,7 +306,13 @@ function App() {
 
   useEffect(() => {
     if (demoMode) {
-      if (selectedBucket) setScan(buildDemoScan(selectedBucket));
+      if (selectedBucket) {
+        setScan(buildDemoScan(selectedBucket));
+        setLifecycle(buildDemoLifecycle(selectedBucket));
+      } else {
+        setScan(null);
+        setLifecycle(null);
+      }
       return;
     }
     setScan(null);
@@ -301,10 +329,7 @@ function App() {
     const demoBuckets = [{ name: "campus-archive-demo", created_at: "2025-02-14T10:00:00Z" }, { name: "application-assets-demo", created_at: "2025-06-03T08:30:00Z" }];
     setBuckets(demoBuckets); setSelectedBucket(demoBuckets[0].name);
     setScan(buildDemoScan(demoBuckets[0].name));
-    setLifecycle({ bucket: "campus-archive-demo", analysis: { rule_count: 2, enabled_rule_count: 1, disabled_rule_count: 1, recommendation_count: 2, recommendations: [
-      { rule_id: "archive-after-90-days", code: "disabled_rule", severity: "warning", message: "A lifecycle rule is currently disabled.", suggestion: "Review whether the rule is still required and whether its status is intentional." },
-      { rule_id: "old-uploads", code: "transition_without_expiration", severity: "info", message: "A transition is configured without an expiration action.", suggestion: "Confirm whether long-term retention is intentional and document the retention requirement." }
-    ] } });
+    setLifecycle(buildDemoLifecycle(demoBuckets[0].name));
   };
   const exitDemoMode = () => { setDemoMode(false); setScan(null); setLifecycle(null); setBuckets([]); setSelectedBucket(""); setApiState("checking"); loadBuckets(); };
 

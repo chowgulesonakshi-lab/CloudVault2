@@ -92,21 +92,21 @@ def fetch_s3_storage_rates(region, requested_classes):
     for storage_class, values in matched.items():
         # Multiple availability/usage SKUs can describe the same class. Keep
         # the lowest matching base-tier rate and disclose the tier assumption.
-        rates[storage_class] = min(values)
+        rates[storage_class] = min(values) * ((1024 ** 3) / 1_000_000_000)
 
     missing = sorted(classes - set(rates))
     payload = {
         "region": region,
         "location": location,
         "currency": "USD",
-        "unit": "GB-month",
+        "unit": "GiB-month",
         "rates": rates,
         "missing_storage_classes": missing,
         "source": "AWS Price List Bulk API · AmazonS3 current offer file",
         "published_at": offer.get("publicationDate"),
         "fetched_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "cache_ttl_seconds": _S3_PRICE_CACHE_TTL_SECONDS,
-        "pricing_note": "Uses the first published storage tier. Higher-volume tier discounts, retrieval, requests, minimum-duration charges, minimum billable sizes and taxes are not included.",
+        "pricing_note": "AWS publishes decimal GB-month prices; rates are converted to GiB-month for the simulator. Uses the first published storage tier. Higher-volume tier discounts, retrieval, requests, minimum-duration charges, minimum billable sizes and taxes are not included.",
     }
     _S3_PRICE_CACHE[cache_key] = {"fetched_at": time.time(), "payload": payload}
     return payload

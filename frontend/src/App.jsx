@@ -38,10 +38,6 @@ const formatBytes = (bytes) => {
   return `${(bytes / (1024 ** index)).toFixed(2)} ${units[index]}`;
 };
 
-const formatUsd = (value) => value === null || value === undefined
-  ? "Not calculated"
-  : new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 }).format(value);
-
 const buildDemoScan = (bucketName) => {
   const objects = DEMO_OBJECTS[bucketName] || [];
   const now = Date.now();
@@ -112,7 +108,6 @@ const buildDemoScan = (bucketName) => {
       assumptions: [
         "Demo analysis uses only the simulated objects displayed in Bucket Analysis.",
         "Last-modified age is a review signal, not proof of infrequent access.",
-        "Savings are unavailable because regional S3 storage rates have not been configured.",
         "No AWS objects or storage classes are modified."
       ]
     }

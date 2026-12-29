@@ -99,3 +99,18 @@ Optional query parameters:
 The response includes the scan count and completeness flag, analysis recommendations, a current-versus-proposed simulation, and a manual-review warning. Recommendations are generated only by the existing conservative review rule; the endpoint does not infer access frequency from last-modified timestamps. If the scan cap is reached, the response explicitly identifies the result as a partial inventory and the estimate must not be treated as a whole-bucket result.
 
 The endpoint requires the same read-only S3 listing permissions as inventory scanning. It does not download object bodies or call any S3 write operation. No lifecycle configuration, storage class, or object is changed.
+
+
+## Lifecycle policy intelligence (M5)
+
+The lifecycle-analysis endpoint reads the bucket's current lifecycle configuration and returns a structured summary of enabled/disabled rules, filters, configured actions, and advisory review recommendations.
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/aws/s3/buckets/<bucket_name>/lifecycle-analysis` | Inspect lifecycle rules and identify policy review opportunities |
+
+The analysis highlights disabled rules, rules without actions, bucket-wide rules, and transition-only rules that may warrant a retention review. It does not assume that last-modified timestamps represent access frequency and does not invent retention requirements.
+
+The endpoint requires `s3:GetLifecycleConfiguration` for the selected bucket. It does not require S3 object read or write permissions. A bucket with no lifecycle configuration is returned as a valid state with a recommendation to review retention and access requirements.
+
+**Safety boundary:** M5 is read-only. It does not create, update, or delete lifecycle rules and does not transition or expire objects. Review recommendations with the data owner before making policy changes.

@@ -21,7 +21,7 @@ from lifecycle_intelligence import analyze_lifecycle_configuration
 _S3_PRICE_CACHE = {}
 _S3_PRICE_CACHE_TTL_SECONDS = 86400
 
-def fetch_s3_storage_rates(region, requested_classes):
+def fetch_s3_storage_rates(region, requested_classes, force_refresh=False):
     """Fetch current regional S3 storage rates from AWS's public offer files."""
     import time
     from urllib.request import urlopen
@@ -32,8 +32,10 @@ def fetch_s3_storage_rates(region, requested_classes):
     classes = {str(value).upper() for value in requested_classes}
     cache_key = (region, tuple(sorted(classes)))
     cached = _S3_PRICE_CACHE.get(cache_key)
-    if cached and time.time() - cached["fetched_at"] < _S3_PRICE_CACHE_TTL_SECONDS:
-        return cached["payload"]
+    if cached and not force_refresh and time.time() - cached["fetched_at"] < _S3_PRICE_CACHE_TTL_SECONDS:
+        payload = dict(cached["payload"])
+        payload["cache_status"] = "cached"
+        return payload
 
     base = "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonS3/current"
     with urlopen(base + "/region_index.json", timeout=15) as response:
@@ -128,6 +130,7 @@ def fetch_s3_storage_rates(region, requested_classes):
         "published_at": offer.get("publicationDate"),
         "fetched_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "cache_ttl_seconds": _S3_PRICE_CACHE_TTL_SECONDS,
+        "cache_status": "refreshed",
         "pricing_note": "AWS publishes decimal GB-month prices; rates are converted to GiB-month for the simulator. Uses the first published storage tier. Higher-volume tier discounts, retrieval, requests, minimum-duration charges, minimum billable sizes and taxes are not included.",
     }
     _S3_PRICE_CACHE[cache_key] = {"fetched_at": time.time(), "payload": payload}
@@ -552,7 +555,8 @@ def get_s3_pricing():
     if not region or not classes:
         return jsonify({"error": "region and at least one storage class are required"}), 400
     try:
-        return jsonify(fetch_s3_storage_rates(region, classes))
+        force_refresh = request.args.get("refresh", "").strip().lower() in {"1", "true", "yes"}
+        return jsonify(fetch_s3_storage_rates(region, classes, force_refresh=force_refresh))
     except (URLError, HTTPError, TimeoutError) as error:
         return jsonify({"error": "Could not retrieve AWS's current S3 price list: " + str(error)}), 502
     except (ValueError, KeyError, json.JSONDecodeError) as error:

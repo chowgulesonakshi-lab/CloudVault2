@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import axios from "axios";
 import "./SavingsSimulator.css";
 
-const API_URL = (import.meta.env.VITE_API_URL || "http://localhost:5000").replace(/\/$/, "") + "/api";
+const API_URL = (import.meta.env.VITE_API_URL || "https://cloudvault2-api.onrender.com").replace(/\/$/, "") + "/api";
 const GIB = 1024 ** 3;
 const STORAGE_CLASSES = [
   { value: "STANDARD", label: "S3 Standard" },

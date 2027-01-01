@@ -6,11 +6,135 @@ from flask_cors import CORS
 from werkzeug.utils import secure_filename
 from flask_sqlalchemy import SQLAlchemy
 from dotenv import load_dotenv
-from botocore.exceptions import BotoCoreError, ClientError, NoCredentialsError
+from botocore.exceptions import (BotoCoreError, ClientError, NoCredentialsError, PartialCredentialsError)
+from urllib.error import URLError, HTTPError
 
-from aws_storage import list_s3_buckets, list_s3_objects, scan_s3_bucket_objects
+from aws_storage import (
+    list_s3_buckets, list_s3_objects, scan_s3_bucket_objects,
+    get_s3_lifecycle_configuration, get_s3_bucket_region,
+)
 from storage_intelligence import analyze_storage_page, load_storage_rates
 from savings_simulator import simulate_storage_scenario
+from lifecycle_intelligence import analyze_lifecycle_configuration
+
+# Public AWS Price List lookup. Prices are informational USD per GB-month.
+_S3_PRICE_CACHE = {}
+_S3_PRICE_CACHE_TTL_SECONDS = 86400
+
+def fetch_s3_storage_rates(region, requested_classes, force_refresh=False):
+    """Fetch current regional S3 storage rates from AWS's public offer files."""
+    import time
+    from urllib.request import urlopen
+
+    if not isinstance(region, str) or not region.strip():
+        raise ValueError("A bucket region is required to retrieve regional S3 prices.")
+    region = region.strip()
+    classes = {str(value).upper() for value in requested_classes}
+    cache_key = (region, tuple(sorted(classes)))
+    cached = _S3_PRICE_CACHE.get(cache_key)
+    if cached and not force_refresh and time.time() - cached["fetched_at"] < _S3_PRICE_CACHE_TTL_SECONDS:
+        payload = dict(cached["payload"])
+        payload["cache_status"] = "cached"
+        return payload
+
+    base = "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonS3/current"
+    with urlopen(base + "/region_index.json", timeout=15) as response:
+        region_index = json.loads(response.read().decode("utf-8"))
+    region_info = region_index.get("regions", {}).get(region)
+    if not region_info:
+        raise ValueError("AWS does not publish an S3 price list for region " + region)
+    # AWS region_index.json identifies regional files by currentVersionUrl;
+    # it does not contain a human-readable region name.
+    offer_path = region_info.get("currentVersionUrl") or region_info.get("versionUrl")
+    if offer_path:
+        offer_url = "https://pricing.us-east-1.amazonaws.com" + offer_path
+    else:
+        # Compatibility fallback for older index formats.
+        offer_url = base + "/" + region + "/index.json"
+
+    with urlopen(offer_url, timeout=30) as response:
+        offer = json.loads(response.read().decode("utf-8"))
+
+    # The regional offer file contains the authoritative AWS location label
+    # on its storage products (for example, "Asia Pacific (Mumbai)").
+    location = next(
+        (
+            product.get("attributes", {}).get("location")
+            for product in offer.get("products", {}).values()
+            if product.get("productFamily") == "Storage"
+            and product.get("attributes", {}).get("locationType") == "AWS Region"
+            and product.get("attributes", {}).get("location")
+        ),
+        None,
+    )
+    if not location:
+        raise ValueError(
+            "AWS regional price list did not contain a regional storage location."
+        )
+
+    volume_map = {
+        "STANDARD": {"Standard"},
+        "STANDARD_IA": {"Standard - Infrequent Access"},
+        "ONEZONE_IA": {"One Zone - Infrequent Access"},
+        "INTELLIGENT_TIERING": {"Intelligent-Tiering"},
+        "GLACIER": {"Amazon Glacier"},
+        "GLACIER_IR": {"Glacier Instant Retrieval"},
+        "DEEP_ARCHIVE": {"Glacier Deep Archive"},
+        "REDUCED_REDUNDANCY": {"Reduced Redundancy"},
+    }
+    rates = {}
+    matched = {}
+    for sku, product in offer.get("products", {}).items():
+        attrs = product.get("attributes", {})
+        if product.get("productFamily") != "Storage":
+            continue
+        if attrs.get("location") != location or attrs.get("locationType") != "AWS Region":
+            continue
+        volume_type = attrs.get("volumeType")
+        for storage_class in classes:
+            if volume_type not in volume_map.get(storage_class, set()):
+                continue
+            for term in offer.get("terms", {}).get("OnDemand", {}).get(sku, {}).values():
+                for dimension in term.get("priceDimensions", {}).values():
+                    unit = str(dimension.get("unit", "")).lower()
+                    if unit not in {"gb-mo", "gb-month"}:
+                        continue
+                    if dimension.get("beginRange", "0") != "0":
+                        continue
+                    usd = dimension.get("pricePerUnit", {}).get("USD")
+                    try:
+                        rate = float(usd)
+                    except (TypeError, ValueError):
+                        continue
+                    if rate <= 0:
+                        continue
+                    # Prefer the base storage tier; avoid request/overhead SKUs.
+                    usage = attrs.get("usagetype", "")
+                    if "TimedStorage" not in usage:
+                        continue
+                    matched.setdefault(storage_class, []).append(rate)
+    for storage_class, values in matched.items():
+        # Multiple availability/usage SKUs can describe the same class. Keep
+        # the lowest matching base-tier rate and disclose the tier assumption.
+        rates[storage_class] = min(values) * ((1024 ** 3) / 1_000_000_000)
+
+    missing = sorted(classes - set(rates))
+    payload = {
+        "region": region,
+        "location": location,
+        "currency": "USD",
+        "unit": "GiB-month",
+        "rates": rates,
+        "missing_storage_classes": missing,
+        "source": "AWS Price List Bulk API · AmazonS3 current offer file",
+        "published_at": offer.get("publicationDate"),
+        "fetched_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "cache_ttl_seconds": _S3_PRICE_CACHE_TTL_SECONDS,
+        "cache_status": "refreshed",
+        "pricing_note": "AWS publishes decimal GB-month prices; rates are converted to GiB-month for the simulator. Uses the first published storage tier. Higher-volume tier discounts, retrieval, requests, minimum-duration charges, minimum billable sizes and taxes are not included.",
+    }
+    _S3_PRICE_CACHE[cache_key] = {"fetched_at": time.time(), "payload": payload}
+    return payload
 
 load_dotenv()
 
@@ -105,17 +229,17 @@ def get_s3_buckets():
     try:
         buckets = list_s3_buckets()
         return jsonify({"buckets": buckets, "count": len(buckets)})
-    except NoCredentialsError:
-        return jsonify({
-            "error": "AWS credentials are not configured"
-        }), 503
+    except (NoCredentialsError, PartialCredentialsError):
+        return jsonify({"error": "AWS credentials are missing or incomplete. Run 'aws configure' or set AWS_PROFILE, then restart the backend."}), 503
     except ClientError as error:
         error_code = error.response.get("Error", {}).get("Code", "Unknown")
         if error_code in {"AccessDenied", "AccessDeniedException", "AllAccessDisabled"}:
-            return jsonify({"error": "AWS identity is not allowed to list S3 buckets"}), 403
-        return jsonify({"error": "AWS could not complete the S3 bucket request"}), 502
+            return jsonify({"error": "AWS credentials were found, but this identity cannot list buckets. Grant s3:ListAllMyBuckets and the required bucket-level permissions."}), 403
+        if error_code in {"InvalidAccessKeyId", "SignatureDoesNotMatch", "ExpiredToken", "InvalidToken"}:
+            return jsonify({"error": f"AWS rejected the configured credentials ({error_code}). Check the active profile and renew temporary credentials if applicable."}), 401
+        return jsonify({"error": f"AWS could not complete the S3 bucket request ({error_code})"}), 502
     except BotoCoreError:
-        return jsonify({"error": "Unable to communicate with AWS"}), 502
+        return jsonify({"error": "Could not reach AWS. Check internet connectivity and the configured AWS region."}), 502
 
 
 
@@ -189,6 +313,7 @@ def get_s3_storage_analysis(bucket_name):
         )
         return jsonify({
             "bucket": bucket_name,
+            "region": region,
             "inventory": {
                 "is_truncated": inventory["is_truncated"],
                 "next_continuation_token": inventory["next_continuation_token"],
@@ -297,7 +422,7 @@ def get_inventory_savings_simulation(bucket_name):
             prefix=request.args.get("prefix"),
         )
         rates = load_storage_rates()
-        region = os.getenv("AWS_REGION") or os.getenv("AWS_DEFAULT_REGION")
+        region = get_s3_bucket_region(bucket_name)
         analysis = analyze_storage_page(
             inventory["objects"],
             rates=rates,
@@ -366,6 +491,33 @@ def get_inventory_savings_simulation(bucket_name):
         return jsonify({"error": str(error)}), 400
 
 
+
+# Read-only S3 lifecycle policy inspection and recommendations.
+@app.route("/api/aws/s3/buckets/<bucket_name>/lifecycle-analysis", methods=["GET"])
+def get_s3_lifecycle_analysis(bucket_name):
+    """Inspect existing lifecycle rules and return advisory recommendations."""
+    try:
+        configuration = get_s3_lifecycle_configuration(bucket_name)
+        analysis = analyze_lifecycle_configuration(configuration)
+        return jsonify({
+            "bucket": bucket_name,
+            "analysis": analysis,
+        })
+    except NoCredentialsError:
+        return jsonify({"error": "AWS credentials are not configured"}), 503
+    except ClientError as error:
+        error_code = error.response.get("Error", {}).get("Code", "Unknown")
+        if error_code in {"AccessDenied", "AccessDeniedException", "AllAccessDisabled"}:
+            return jsonify({"error": "AWS identity is not allowed to read this bucket's lifecycle configuration"}), 403
+        if error_code in {"NoSuchBucket", "NotFound"}:
+            return jsonify({"error": "S3 bucket was not found"}), 404
+        return jsonify({"error": "AWS could not retrieve the S3 lifecycle configuration"}), 502
+    except BotoCoreError:
+        return jsonify({"error": "Unable to communicate with AWS"}), 502
+    except (ValueError, TypeError) as error:
+        return jsonify({"error": str(error)}), 400
+
+
 # Read-only what-if savings simulation using a supplied inventory snapshot.
 @app.route("/api/savings/simulate", methods=["POST"])
 def post_savings_simulation():
@@ -393,6 +545,22 @@ def post_savings_simulation():
     except (json.JSONDecodeError,):
         return jsonify({"error": "Invalid JSON request body"}), 400
 
+
+
+@app.route("/api/pricing/s3", methods=["GET"])
+def get_s3_pricing():
+    """Return current public S3 storage rates for a region and requested classes."""
+    region = request.args.get("region", "").strip()
+    classes = [item.strip().upper() for item in request.args.get("classes", "").split(",") if item.strip()]
+    if not region or not classes:
+        return jsonify({"error": "region and at least one storage class are required"}), 400
+    try:
+        force_refresh = request.args.get("refresh", "").strip().lower() in {"1", "true", "yes"}
+        return jsonify(fetch_s3_storage_rates(region, classes, force_refresh=force_refresh))
+    except (URLError, HTTPError, TimeoutError) as error:
+        return jsonify({"error": "Could not retrieve AWS's current S3 price list: " + str(error)}), 502
+    except (ValueError, KeyError, json.JSONDecodeError) as error:
+        return jsonify({"error": str(error)}), 502
 
 # Home route
 @app.route("/", methods=["GET"])

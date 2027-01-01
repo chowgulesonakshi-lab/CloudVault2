@@ -1,24 +1,62 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import axios from "axios";
 import "./SavingsSimulator.css";
 
-const API_URL = "http://localhost:5000/api";
+const API_BASE = import.meta.env.DEV ? "" : (import.meta.env.VITE_API_URL || "https://cloudvault2-api.onrender.com").replace(/\/+$/, "").replace(/\/api$/i, "");
+const API_URL = API_BASE ? `${API_BASE}/api` : "/api";
 const GIB = 1024 ** 3;
 const STORAGE_CLASSES = [
   { value: "STANDARD", label: "S3 Standard" },
   { value: "STANDARD_IA", label: "S3 Standard-IA" },
+  { value: "ONEZONE_IA", label: "S3 One Zone-IA" },
+  { value: "INTELLIGENT_TIERING", label: "S3 Intelligent-Tiering" },
+  { value: "GLACIER_IR", label: "S3 Glacier Instant Retrieval" },
+  { value: "GLACIER", label: "S3 Glacier Flexible Retrieval" },
+  { value: "DEEP_ARCHIVE", label: "S3 Glacier Deep Archive" },
 ];
 
-const initialObjects = [
-  {
-    id: 1,
-    key: "archive/report.zip",
-    sizeGiB: "1",
-    currentClass: "STANDARD",
-    targetClass: "STANDARD_IA",
-  },
-];
+const initialObjects = [];
 
+function simulateLocally(objects, transitions, rates) {
+  const current = { storage_classes: {} };
+  const projected = { storage_classes: {} };
+  const missingCurrent = new Set();
+  const missingProjected = new Set();
+  let currentCost = 0;
+  let projectedCost = 0;
+  let totalBytes = 0;
+  const changes = [];
+  for (const item of objects) {
+    const size = Math.round(Number(item.sizeGiB) * GIB);
+    const from = item.currentClass;
+    const to = transitions[item.key] || from;
+    totalBytes += size;
+    for (const [summary, storageClass] of [[current, from], [projected, to]]) {
+      const entry = summary.storage_classes[storageClass] || (summary.storage_classes[storageClass] = { object_count: 0, size_bytes: 0, estimated_monthly_storage_cost_usd: null });
+      entry.object_count += 1;
+      entry.size_bytes += size;
+    }
+    if (rates[from] === undefined) missingCurrent.add(from); else currentCost += size / GIB * rates[from];
+    if (rates[to] === undefined) missingProjected.add(to); else projectedCost += size / GIB * rates[to];
+    if (from !== to) changes.push({ key: item.key, size_bytes: size, from_storage_class: from, to_storage_class: to });
+  }
+  for (const summary of [current, projected]) {
+    for (const [storageClass, entry] of Object.entries(summary.storage_classes)) {
+      if (rates[storageClass] !== undefined) entry.estimated_monthly_storage_cost_usd = Number((entry.size_bytes / GIB * rates[storageClass]).toFixed(6));
+    }
+  }
+  const complete = missingCurrent.size === 0 && missingProjected.size === 0;
+  const before = missingCurrent.size ? null : Number(currentCost.toFixed(6));
+  const after = missingProjected.size ? null : Number(projectedCost.toFixed(6));
+  const net = complete ? Number((currentCost - projectedCost).toFixed(6)) : null;
+  return {
+    object_count: objects.length, total_size_bytes: totalBytes,
+    current: { ...current, estimated_monthly_storage_cost_usd: before },
+    projected: { ...projected, estimated_monthly_storage_cost_usd: after },
+    comparison: { estimated_monthly_net_savings_usd: net, estimated_annual_net_savings_usd: net === null ? null : Number((net * 12).toFixed(6)), estimated_savings_percent: net === null || before === 0 ? null : Number((net / before * 100).toFixed(4)), status: complete ? "complete" : "missing_storage_class_rates", changed_object_count: changes.length },
+    changes, assumptions: ["Demo calculation uses only the displayed sample inventory.", "AWS-published regional storage rates are used when available; manually edited rates override fetched values.", "Only storage-capacity charges are estimated; retrieval, requests, transfer, minimum-duration charges, minimum billable sizes, replication and taxes are excluded."]
+  };
+}
 function formatUsd(value) {
   if (value === null || value === undefined) return "Unavailable";
   return new Intl.NumberFormat("en-US", {
@@ -29,10 +67,11 @@ function formatUsd(value) {
   }).format(value);
 }
 
-export default function SavingsSimulator() {
+export default function SavingsSimulator({ demoMode = false, selectedBucket: activeBucket = "", demoObjects = [] }) {
   const [objects, setObjects] = useState(initialObjects);
-  const [standardRate, setStandardRate] = useState("");
-  const [standardIaRate, setStandardIaRate] = useState("");
+  const [ratesByClass, setRatesByClass] = useState({});
+  const [pricingInfo, setPricingInfo] = useState(null);
+  const [pricingLoading, setPricingLoading] = useState(false);
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -42,6 +81,50 @@ export default function SavingsSimulator() {
   const [inventoryContext, setInventoryContext] = useState(null);
   const [prefix, setPrefix] = useState("");
   const [maxObjects, setMaxObjects] = useState("5000");
+  useEffect(() => {
+    if (!demoMode || !activeBucket || !demoObjects.length) return;
+    const loaded = demoObjects.map((item) => {
+      const age = item.last_modified ? Math.floor((Date.now() - new Date(item.last_modified).getTime()) / 86400000) : 0;
+      const review = (item.storage_class || "STANDARD") === "STANDARD" && item.size_bytes >= 131072 && age >= 90;
+      return { id: item.key, key: item.key, sizeGiB: String(item.size_bytes / GIB), currentClass: item.storage_class || "STANDARD", targetClass: review ? "STANDARD_IA" : (item.storage_class || "STANDARD") };
+    });
+    setObjects(loaded);
+    setInventoryContext({ bucket: activeBucket, region: "ap-south-1", inventory: { object_count: loaded.length, pages_scanned: 1, total_size_bytes: loaded.reduce((n, item) => n + Number(item.sizeGiB) * GIB, 0), scan_complete: true }, review: { warning: "Demo sample only. Last-modified dates do not prove infrequent access." }, analysis: { recommendations: [] } });
+    setPricingLoading(true);
+    axios.get(API_URL + "/pricing/s3", { params: { region: "ap-south-1", classes: [...new Set(loaded.flatMap((item) => [item.currentClass, item.targetClass]))].join(",") }, timeout: 20000 })
+      .then((response) => { setRatesByClass((current) => ({ ...current, ...Object.fromEntries(Object.entries(response.data.rates || {}).map(([key, value]) => [key, String(value)])) })); setPricingInfo(response.data); })
+      .catch((err) => setPricingInfo({ error: err.response?.data?.error || `Pricing request failed (${err.code || "network error"}): ${err.message}. API: ${API_URL}/pricing/s3. Check VITE_API_URL and backend availability; manual rates can still be entered.` }))
+      .finally(() => setPricingLoading(false));
+  }, [demoMode, activeBucket, demoObjects]);
+
+  const refreshPricing = async () => {
+    const region = inventoryContext?.region || (demoMode ? "ap-south-1" : "");
+    const classes = [...new Set(objects.flatMap((item) => [item.currentClass, item.targetClass]).filter(Boolean))];
+    if (!region || classes.length === 0) {
+      setPricingInfo({ error: "Load an inventory or add scenario objects before refreshing regional AWS pricing." });
+      return;
+    }
+    setPricingLoading(true);
+    try {
+      const response = await axios.get(`${API_URL}/pricing/s3`, {
+        params: { region, classes: classes.join(","), refresh: "true" },
+        timeout: 30000,
+      });
+      const fetchedRates = Object.fromEntries(
+        Object.entries(response.data.rates || {}).map(([key, value]) => [key, String(value)])
+      );
+      setRatesByClass((current) => ({ ...current, ...fetchedRates }));
+      setPricingInfo(response.data);
+      setResult(null);
+    } catch (err) {
+      setPricingInfo((current) => ({
+        ...(current || {}),
+        error: err.response?.data?.error || `Could not refresh AWS pricing (${err.code || "network error"}): ${err.message}`,
+      }));
+    } finally {
+      setPricingLoading(false);
+    }
+  };
 
   const updateObject = (id, field, value) => {
     setObjects((current) =>
@@ -95,7 +178,7 @@ export default function SavingsSimulator() {
   };
 
   const loadInventoryScenario = async () => {
-    if (!selectedBucket) {
+    if (!(demoMode ? activeBucket : selectedBucket)) {
       setError("Select an S3 bucket first.");
       return;
     }
@@ -110,18 +193,51 @@ export default function SavingsSimulator() {
     setInventoryContext(null);
     setBucketLoading(true);
     try {
+      if (demoMode) {
+        const recommendations = [];
+        const sampleObjects = demoObjects.map((item) => {
+          const ageDays = item.last_modified ? Math.floor((Date.now() - new Date(item.last_modified).getTime()) / 86400000) : 0;
+          const eligible = (item.storage_class || "STANDARD") === "STANDARD" && item.size_bytes >= 128 * 1024 && ageDays >= 90;
+          if (eligible) recommendations.push({ key: item.key, current_storage_class: item.storage_class || "STANDARD", suggested_review: "STANDARD_IA", age_days: ageDays });
+          return { id: item.key, key: item.key, sizeGiB: (item.size_bytes / GIB).toString(), currentClass: item.storage_class || "STANDARD", targetClass: eligible ? "STANDARD_IA" : (item.storage_class || "STANDARD") };
+        });
+        setObjects(sampleObjects);
+        setInventoryContext({ bucket: activeBucket, region: "ap-south-1", inventory: { object_count: demoObjects.length, pages_scanned: 1, total_size_bytes: demoObjects.reduce((sum, item) => sum + (item.size_bytes || 0), 0), scan_complete: true }, review: { warning: "Demo sample only. Last-modified dates identify review candidates; they do not prove infrequent access." }, analysis: { recommendations } });
+        setPricingLoading(true);
+        try {
+          const classes = [...new Set(sampleObjects.flatMap((item) => [item.currentClass, item.targetClass]))];
+          const pricing = await axios.get(`${API_URL}/pricing/s3`, { params: { region: "ap-south-1", classes: classes.join(",") } });
+          setRatesByClass(Object.fromEntries(Object.entries(pricing.data.rates || {}).map(([key, value]) => [key, String(value)])));
+          setPricingInfo(pricing.data);
+        } catch (pricingError) {
+          setPricingInfo({ error: pricingError.response?.data?.error || `Pricing request failed (${pricingError.code || "network error"}): ${pricingError.message}. API: ${API_URL}/pricing/s3. Check VITE_API_URL and backend availability; manual rates can still be entered.` });
+        } finally {
+          setPricingLoading(false);
+        }
+        return;
+      }
       const response = await axios.get(
         `${API_URL}/aws/s3/buckets/${encodeURIComponent(selectedBucket)}/savings-simulation`,
-        {
-          params: {
-            max_objects: limit,
-            candidate_age_days: 90,
-            ...(prefix.trim() ? { prefix: prefix.trim() } : {}),
-          },
-        }
+        { params: { max_objects: limit, candidate_age_days: 90, ...(prefix.trim() ? { prefix: prefix.trim() } : {}) } }
       );
       setInventoryContext(response.data);
       setResult(response.data.simulation);
+      setPricingLoading(true);
+      try {
+        const classes = [...new Set((response.data.simulation?.current?.storage_classes ? Object.keys(response.data.simulation.current.storage_classes) : []))];
+        const region = response.data.region || response.data.simulation?.region;
+        if (region && classes.length) {
+          const pricing = await axios.get(`${API_URL}/pricing/s3`, { params: { region, classes: classes.join(",") } });
+          setRatesByClass(Object.fromEntries(Object.entries(pricing.data.rates || {}).map(([key, value]) => [key, String(value)])));
+          setPricingInfo(pricing.data);
+        } else {
+          setPricingInfo({ error: "The bucket region was not returned by the inventory scan, so regional prices could not be selected safely." });
+        }
+      } catch (pricingError) {
+        setPricingInfo({ error: pricingError.response?.data?.error || "Live AWS pricing could not be loaded." });
+      } finally {
+        setPricingLoading(false);
+      }
     } catch (requestError) {
       setError(requestError.response?.data?.error || "Unable to analyze this S3 inventory.");
     } finally {
@@ -152,17 +268,16 @@ export default function SavingsSimulator() {
       setError("Object sizes must be valid non-negative GiB values.");
       return;
     }
-    if (
-      (standardRate !== "" && (!Number.isFinite(Number(standardRate)) || Number(standardRate) < 0)) ||
-      (standardIaRate !== "" && (!Number.isFinite(Number(standardIaRate)) || Number(standardIaRate) < 0))
-    ) {
+    if (Object.values(ratesByClass).some((value) => value !== "" && (!Number.isFinite(Number(value)) || Number(value) < 0))) {
       setError("Storage rates must be non-negative numbers.");
       return;
     }
 
-    const rates = {};
-    if (standardRate !== "") rates.STANDARD = Number(standardRate);
-    if (standardIaRate !== "") rates.STANDARD_IA = Number(standardIaRate);
+    const rates = Object.fromEntries(
+      Object.entries(ratesByClass)
+        .filter(([, value]) => value !== "")
+        .map(([storageClass, value]) => [storageClass, Number(value)])
+    );
 
     const inventory = objects.map((item) => ({
       key: item.key.trim(),
@@ -177,12 +292,16 @@ export default function SavingsSimulator() {
 
     try {
       setLoading(true);
-      const response = await axios.post(`${API_URL}/savings/simulate`, {
-        objects: inventory,
-        transitions,
-        ...(Object.keys(rates).length > 0 ? { rates } : {}),
-      });
-      setResult(response.data.simulation);
+      if (demoMode) {
+        setResult(simulateLocally(objects, transitions, rates));
+      } else {
+        const response = await axios.post(`${API_URL}/savings/simulate`, {
+          objects: inventory,
+          transitions,
+          ...(Object.keys(rates).length > 0 ? { rates } : {}),
+        });
+        setResult(response.data.simulation);
+      }
     } catch (requestError) {
       setError(requestError.response?.data?.error || "Simulation failed. Check that the API is online.");
     } finally {
@@ -196,58 +315,50 @@ export default function SavingsSimulator() {
     <section className="simulator-section">
       <div className="simulator-heading">
         <div>
-          <p className="section-label">M4–M5 · S3 STORAGE OPTIMIZATION</p>
-          <h2>S3 Savings Simulator</h2>
-          <p>Model storage-class changes before making any decision. Nothing is changed in AWS.</p>
+          <p className="section-label">COST PLANNING</p>
+          <h2>S3 savings simulator</h2>
+          <p>Compare the storage cost of your current inventory with a proposed arrangement. No changes are made to AWS.</p>
         </div>
         <span className="simulation-tag">SIMULATION ONLY</span>
       </div>
 
       <div className="inventory-import">
         <div>
-          <p className="section-label">M5 · REAL S3 INVENTORY</p>
-          <h3>Build a scenario from an actual bucket</h3>
-          <p>Load object metadata, apply the existing review rules, and estimate the impact. This scan is read-only.</p>
+          <p className="section-label">{demoMode ? "USE THE DEMO INVENTORY" : "USE YOUR AWS INVENTORY"}</p>
+          <h3>{demoMode ? "Start with the selected demo bucket" : "Start with an S3 bucket"}</h3>
+          <p>{demoMode ? "Load the same sample objects used in Bucket Analysis and Optimization." : "Load object metadata, apply the existing review rules, and estimate the impact. This scan is read-only."}</p>
         </div>
         <div className="inventory-import-controls">
-          <button
-            type="button"
-            className="sim-secondary-button"
-            onClick={discoverBuckets}
-            disabled={bucketLoading}
-          >
-            {bucketLoading && buckets.length === 0 ? "Loading buckets..." : "Load S3 buckets"}
-          </button>
-          {buckets.length > 0 && (
+          {demoMode ? (
+            <button type="button" className="primary-button" onClick={loadInventoryScenario} disabled={bucketLoading}>
+              {bucketLoading ? "Loading..." : "Load demo inventory →"}
+            </button>
+          ) : (
             <>
-              <label>
-                <span>S3 bucket</span>
-                <select value={selectedBucket} onChange={(event) => {
-                    setSelectedBucket(event.target.value);
-                    setResult(null);
-                    setInventoryContext(null);
-                  }}>
-                  {buckets.map((bucket) => (
-                    <option key={bucket.name} value={bucket.name}>{bucket.name}</option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                <span>Prefix (optional)</span>
-                <input value={prefix} onChange={(event) => setPrefix(event.target.value)} placeholder="logs/ or archive/" />
-              </label>
-              <label>
-                <span>Maximum objects (1–10,000)</span>
-                <input type="number" min="1" max="10000" value={maxObjects} onChange={(event) => setMaxObjects(event.target.value)} />
-              </label>
-              <button
-                type="button"
-                className="primary-button"
-                onClick={loadInventoryScenario}
-                disabled={bucketLoading}
-              >
-                {bucketLoading ? "Scanning..." : "Scan and simulate →"}
+              <button type="button" className="sim-secondary-button" onClick={discoverBuckets} disabled={bucketLoading}>
+                {bucketLoading && buckets.length === 0 ? "Loading buckets..." : "Load S3 buckets"}
               </button>
+              {buckets.length > 0 && (
+                <>
+                  <label>
+                    <span>S3 bucket</span>
+                    <select value={selectedBucket} onChange={(event) => { setSelectedBucket(event.target.value); setResult(null); setInventoryContext(null); }}>
+                      {buckets.map((bucket) => <option key={bucket.name} value={bucket.name}>{bucket.name}</option>)}
+                    </select>
+                  </label>
+                  <label>
+                    <span>Prefix (optional)</span>
+                    <input value={prefix} onChange={(event) => setPrefix(event.target.value)} placeholder="logs/ or archive/" />
+                  </label>
+                  <label>
+                    <span>Maximum objects (1–10,000)</span>
+                    <input type="number" min="1" max="10000" value={maxObjects} onChange={(event) => setMaxObjects(event.target.value)} />
+                  </label>
+                  <button type="button" className="primary-button" onClick={loadInventoryScenario} disabled={bucketLoading}>
+                    {bucketLoading ? "Scanning..." : "Scan and simulate →"}
+                  </button>
+                </>
+              )}
             </>
           )}
         </div>
@@ -264,8 +375,8 @@ export default function SavingsSimulator() {
       <form onSubmit={runSimulation}>
         <div className="simulator-subheading">
           <div>
-            <h3>Inventory scenario</h3>
-            <p>Enter objects from an inventory snapshot and choose a hypothetical target class.</p>
+            <h3>{inventoryContext ? "Loaded scenario inventory" : "Custom scenario"}</h3>
+            <p>{inventoryContext ? "These objects are loaded from the selected inventory. Adjust proposed classes or add an object to compare a what-if arrangement." : "Add object details to model a hypothetical storage-class transition."}</p>
           </div>
           <button type="button" className="sim-secondary-button" onClick={addObject}>+ Add object</button>
         </div>
@@ -282,7 +393,9 @@ export default function SavingsSimulator() {
               </tr>
             </thead>
             <tbody>
-              {objects.map((item) => (
+              {objects.length === 0 ? (
+                <tr><td className="scenario-empty" colSpan="5">No custom objects added. Load an S3 inventory above or add an object to build a scenario.</td></tr>
+              ) : objects.map((item) => (
                 <tr key={item.id}>
                   <td>
                     <input
@@ -338,36 +451,35 @@ export default function SavingsSimulator() {
           </table>
         </div>
 
-        <div className="rate-assumptions">
+             <div className="rate-assumptions">
           <div>
             <h3>Pricing assumptions</h3>
-            <p>Enter current regional USD per GiB-month rates. These are not fetched live.</p>
+            <p>{pricingLoading ? "Fetching current AWS rates…" : pricingInfo?.error || (pricingInfo ? `AWS rates for ${pricingInfo.location} · ${pricingInfo.currency}/GiB-month` : "Current AWS regional rates will load when inventory is loaded.")}</p>
+            {pricingInfo?.source && <small>{pricingInfo.source} · AWS price list published {pricingInfo.published_at || "date unavailable"} · fetched {pricingInfo.fetched_at || "time unavailable"} · {pricingInfo.cache_status === "cached" ? "24-hour cache" : "freshly fetched"}</small>}
+            {pricingInfo?.pricing_note && <small>{pricingInfo.pricing_note}</small>}
+            <button type="button" className="sim-secondary-button" onClick={refreshPricing} disabled={pricingLoading || objects.length === 0}>
+              {pricingLoading ? "Refreshing AWS rates…" : "Refresh AWS pricing"}
+            </button>
           </div>
-          <label>
-            <span>Standard · USD/GiB-month</span>
-            <input
-              type="number"
-              min="0"
-              step="any"
-              value={standardRate}
-              placeholder="e.g. 0.023"
-              onChange={(event) => { setStandardRate(event.target.value); setResult(null); }}
-            />
-          </label>
-          <label>
-            <span>Standard-IA · USD/GiB-month</span>
-            <input
-              type="number"
-              min="0"
-              step="any"
-              value={standardIaRate}
-              placeholder="e.g. 0.0125"
-              onChange={(event) => { setStandardIaRate(event.target.value); setResult(null); }}
-            />
-          </label>
+          {Array.from(new Set(objects.flatMap((item) => [item.currentClass, item.targetClass]).filter(Boolean))).sort().map((storageClass) => (
+            <label key={storageClass}>
+              <span>{storageClass.replaceAll("_", " ")} · USD/GiB-month</span>
+              <input
+                type="number"
+                min="0"
+                step="any"
+                value={ratesByClass[storageClass] ?? ""}
+                placeholder={pricingLoading ? "Loading AWS rate…" : "Enter USD per GiB-month"}
+                onChange={(event) => {
+                  setRatesByClass((current) => ({ ...current, [storageClass]: event.target.value }));
+                  setResult(null);
+                }}
+              />
+            </label>
+          ))}
         </div>
 
-        <div className="simulator-actions">
+   <div className="simulator-actions">
           {error && <p className="simulator-error" role="alert">{error}</p>}
           <button className="primary-button" type="submit" disabled={loading}>
             {loading ? "Calculating..." : "Calculate scenario →"}

@@ -51,3 +51,27 @@ def test_s3_buckets_reports_missing_credentials(client, monkeypatch):
 
     assert response.status_code == 503
     assert response.get_json()["error"] == "AWS credentials are not configured"
+
+
+def test_s3_buckets_reports_partial_credentials(client, monkeypatch):
+    from botocore.exceptions import PartialCredentialsError
+
+    def raise_partial_credentials():
+        raise PartialCredentialsError(provider="env", cred_var="AWS_SECRET_ACCESS_KEY")
+
+    monkeypatch.setattr(cloudvault_app, "list_s3_buckets", raise_partial_credentials)
+    response = client.get("/api/aws/s3/buckets")
+    assert response.status_code == 503
+    assert "missing or incomplete" in response.get_json()["error"]
+
+
+def test_s3_buckets_explains_access_denied(client, monkeypatch):
+    from botocore.exceptions import ClientError
+
+    def raise_access_denied():
+        raise ClientError({"Error": {"Code": "AccessDenied", "Message": "Denied"}}, "ListBuckets")
+
+    monkeypatch.setattr(cloudvault_app, "list_s3_buckets", raise_access_denied)
+    response = client.get("/api/aws/s3/buckets")
+    assert response.status_code == 403
+    assert "s3:ListAllMyBuckets" in response.get_json()["error"]

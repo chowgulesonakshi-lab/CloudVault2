@@ -6,6 +6,7 @@ Do not put access keys in source code or commit them to the repository.
 import os
 
 import boto3
+from botocore.exceptions import ClientError
 
 
 def create_s3_client():
@@ -128,3 +129,23 @@ def scan_s3_bucket_objects(
         "scan_complete": not has_more,
         "limit_reached": has_more and len(objects) >= max_objects,
     }
+
+
+def get_s3_lifecycle_configuration(bucket_name, client=None):
+    """Read a bucket lifecycle configuration without changing the bucket."""
+    s3 = client or create_s3_client()
+    try:
+        return s3.get_bucket_lifecycle_configuration(Bucket=bucket_name)
+    except ClientError as error:
+        # A bucket without lifecycle rules is a valid, analyzable state.
+        code = error.response.get("Error", {}).get("Code")
+        if code == "NoSuchLifecycleConfiguration":
+            return {"Rules": []}
+        raise
+
+
+def get_s3_bucket_region(bucket_name, client=None):
+    """Return the bucket's actual AWS region (S3 null location means us-east-1)."""
+    s3 = client or create_s3_client()
+    response = s3.get_bucket_location(Bucket=bucket_name)
+    return response.get("LocationConstraint") or "us-east-1"
